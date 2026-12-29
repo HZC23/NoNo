@@ -79,6 +79,7 @@ void processCommand(const char* command) {
             if (value_str != nullptr) {
                 int velocity = 0, turn = 0;
                 sscanf(value_str, "%d,%d", &velocity, &turn);
+                robot.currentNavMode = MANUAL_CONTROL;
                 robot.manualTargetVelocity = velocity;
                 robot.manualTargetTurn = turn;
                 if (velocity == 0 && turn == 0) { 
@@ -92,10 +93,14 @@ void processCommand(const char* command) {
             // State change command: E:AVOID|SENTRY|IDLE
             if (value_str != nullptr) {
                 if (strcasecmp(value_str, "AVOID") == 0) {
+                    robot.currentNavMode = AUTONOMOUS_CONTROL;
+                    if (robot.targetSpeed == 0) robot.targetSpeed = robot.speedAvg;
                     changeState(robot, SMART_AVOIDANCE);
                 } else if (strcasecmp(value_str, "SENTRY") == 0) {
+                    robot.currentNavMode = MANUAL_CONTROL;
                     changeState(robot, SENTRY_MODE);
                 } else if (strcasecmp(value_str, "IDLE") == 0) {
+                    robot.currentNavMode = MANUAL_CONTROL;
                     changeState(robot, IDLE);
                 }
             }
@@ -153,6 +158,80 @@ void sendTelemetry(const TelemetryData& data) {
 }
 
 // --- Display Implementation ---
+
+// Helper: wrap text onto 2 LCD lines (LCD_LINE_LENGTH chars each) without cutting words.
+// Returns true if the entire text fit without dropping any word, false otherwise.
+static bool formatLcdTwoLines(const char* text, char* line1, char* line2, size_t maxLen) {
+    line1[0] = '\0';
+    line2[0] = '\0';
+    if (text == nullptr || maxLen == 0) return true;
+
+    char* lines[2] = { line1, line2 };
+    size_t lineLen[2] = { 0, 0 };
+    int currentLine = 0;
+    const char* p = text;
+    bool allFit = true;
+
+    while (*p != '\0' && currentLine < 2) {
+        // Skip whitespace; treat explicit newline as a line break
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+            if (*p == '\n') {
+                currentLine++;
+                p++;
+                if (currentLine >= 2) {
+                    // Check if any non-whitespace remains after line 2
+                    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+                    return (*p == '\0');
+                }
+                continue;
+            }
+            p++;
+        }
+        if (*p == '\0') break;
+
+        // Measure the next word
+        const char* wordStart = p;
+        size_t wordLen = 0;
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+            wordLen++;
+            p++;
+        }
+
+        // Words longer than a full LCD line can never fit without being cut: drop them
+        if (wordLen > maxLen) {
+            allFit = false;
+            continue;
+        }
+
+        size_t spaceNeeded = (lineLen[currentLine] > 0) ? 1 : 0;
+        if (lineLen[currentLine] + spaceNeeded + wordLen <= maxLen) {
+            if (spaceNeeded) {
+                lines[currentLine][lineLen[currentLine]++] = ' ';
+            }
+            memcpy(lines[currentLine] + lineLen[currentLine], wordStart, wordLen);
+            lineLen[currentLine] += wordLen;
+            lines[currentLine][lineLen[currentLine]] = '\0';
+        } else {
+            // Word does not fit on current line: move to next line
+            currentLine++;
+            if (currentLine >= 2) {
+                // No more lines left: drop this word and anything after it
+                allFit = false;
+                break;
+            }
+            memcpy(lines[currentLine], wordStart, wordLen);
+            lineLen[currentLine] = wordLen;
+            lines[currentLine][lineLen[currentLine]] = '\0';
+        }
+    }
+
+    // Check if any non-whitespace remains unplaced
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (*p != '\0') allFit = false;
+
+    return allFit;
+}
+
 void setLcdText(Robot& robot, const char* text, bool isContinuation) {
     // Safety check: if LCD is not available, just log and return
     if (!lcdAvailable) {
@@ -169,89 +248,96 @@ void setLcdText(Robot& robot, const char* text, bool isContinuation) {
 
     robot.currentPage = 0;
     robot.customMessageSetTime = millis();
+    robot.lastLcdUpdateTime = millis(); // Reset idle joke timer on new message
     robot.lastLcdPageTime = millis(); // Reset page timer
 
-    int len = strlen(robot.lcdText);
-    if (len > 32) { // 2 lines of 16 chars
-        robot.lcdAnimationState = ANIM_SCROLLING_MESSAGE;
-        robot.lcdMessageTotalPages = (len + 31) / 32;
-    } else {
-        robot.lcdAnimationState = ANIM_IDLE;
-    }
+    // Display up to 2 lines with word wrap; any words that don't fit are omitted
+    robot.lcdAnimationState = ANIM_IDLE;
+    robot.lcdMessageTotalPages = 1;
 
-    // Display first page
+    char line1[LCD_LINE_LENGTH + 1];
+    char line2[LCD_LINE_LENGTH + 1];
+    formatLcdTwoLines(robot.lcdText, line1, line2, LCD_LINE_LENGTH);
+
     if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
         lcd->clear();
-        char pageBuffer[17]; // 16 chars + null
-        strncpy(pageBuffer, robot.lcdText, 16);
-        pageBuffer[16] = '\0';
         lcd->setCursor(0, 0);
-        lcd->print(pageBuffer);
-
-        if (len > 16) {
-            strncpy(pageBuffer, robot.lcdText + 16, 16);
-            pageBuffer[16] = '\0';
+        lcd->print(line1);
+        if (line2[0] != '\0') {
             lcd->setCursor(0, 1);
-            lcd->print(pageBuffer);
+            lcd->print(line2);
         }
         xSemaphoreGive(i2cMutex);
     }
 }
 
 void handleLcdAnimations(Robot& robot) {
-    if (robot.lcdAnimationState != ANIM_SCROLLING_MESSAGE) {
-        return;
+    // Only handle scrolling of multi-page messages here.
+    // Default live status display in ANIM_IDLE is managed by updateLcdDisplay().
+    if (robot.lcdAnimationState != ANIM_SCROLLING_MESSAGE) return;
+
+    if (millis() - robot.lastLcdPageTime < SCROLL_DELAY_MS) return;
+
+    robot.currentPage++;
+    if (robot.currentPage >= robot.lcdMessageTotalPages) {
+        robot.currentPage = 0; // Loop back to start
     }
 
-    if (millis() - robot.lastLcdPageTime > SCROLL_DELAY_MS) {
-        robot.currentPage++;
-        if (robot.currentPage >= robot.lcdMessageTotalPages) {
-            robot.currentPage = 0; // Loop back
-        }
+    int    offset  = robot.currentPage * 32;
+    size_t textLen = strlen(robot.lcdText);
 
-        int offset = robot.currentPage * 32;
-        size_t textLen = strlen(robot.lcdText);
-        
-        // Skip if offset is beyond the text length
-        if (offset >= textLen) {
-            robot.currentPage = 0;
-            offset = 0;
-            textLen = strlen(robot.lcdText);
-        }
-        
-        if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-            lcd->clear();
-            char pageBuffer[17]; // 16 chars + null
+    // Guard: offset out of range (can happen if text was changed mid-scroll)
+    if (offset >= (int)textLen) {
+        robot.currentPage = 0;
+        offset  = 0;
+        textLen = strlen(robot.lcdText);
+    }
 
-            // Line 1
-            size_t remaining = textLen - offset;
-            size_t line1Len = (remaining > 16) ? 16 : remaining;
-            strncpy(pageBuffer, robot.lcdText + offset, line1Len);
-            pageBuffer[line1Len] = '\0';
-            lcd->setCursor(0, 0);
+    if (lcdAvailable && xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        char pageBuffer[17]; // 16 chars + NUL
+
+        // Line 1
+        size_t remaining = textLen - offset;
+        size_t line1Len  = (remaining > 16) ? 16 : remaining;
+        strncpy(pageBuffer, robot.lcdText + offset, line1Len);
+        pageBuffer[line1Len] = '\0';
+        lcd->clear();
+        lcd->setCursor(0, 0);
+        lcd->print(pageBuffer);
+
+        // Line 2 (if text is long enough)
+        if (remaining > 16) {
+            remaining -= 16;
+            size_t line2Len = (remaining > 16) ? 16 : remaining;
+            strncpy(pageBuffer, robot.lcdText + offset + 16, line2Len);
+            pageBuffer[line2Len] = '\0';
+            lcd->setCursor(0, 1);
             lcd->print(pageBuffer);
-
-            // Line 2
-            if (remaining > 16) {
-                remaining -= 16;
-                size_t line2Len = (remaining > 16) ? 16 : remaining;
-                strncpy(pageBuffer, robot.lcdText + offset + 16, line2Len);
-                pageBuffer[line2Len] = '\0';
-                lcd->setCursor(0, 1);
-                lcd->print(pageBuffer);
-            }
-            xSemaphoreGive(i2cMutex);
         }
-        
-        robot.lastLcdPageTime = millis();
+        xSemaphoreGive(i2cMutex);
     }
+
+    robot.lastLcdPageTime = millis();
 }
+
 
 
 void displayRandomJoke(Robot& robot) {
     char jokeBuffer[MAX_LCD_TEXT_LENGTH + 1];
-    getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer));
-    setLcdText(robot, jokeBuffer, false);
+    char line1[LCD_LINE_LENGTH + 1];
+    char line2[LCD_LINE_LENGTH + 1];
+
+    // Pick a joke that fits completely on the 2x16 LCD; ignore jokes that overflow
+    const int MAX_JOKE_ATTEMPTS = 25;
+    for (int attempt = 0; attempt < MAX_JOKE_ATTEMPTS; attempt++) {
+        getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer));
+        if (jokeBuffer[0] != '\0' && formatLcdTwoLines(jokeBuffer, line1, line2, LCD_LINE_LENGTH)) {
+            setLcdText(robot, jokeBuffer, false);
+            robot.lastJokeDisplayTime = millis();
+            return;
+        }
+    }
+    LOG_DEBUG("No joke fitting 2x16 LCD found after %d attempts.", MAX_JOKE_ATTEMPTS);
     robot.lastJokeDisplayTime = millis();
 }
 
@@ -282,7 +368,9 @@ void updateLcdDisplay(Robot& robot) {
         return;
     }
     lastLcdInfoTime = millis();
-    robot.lastLcdUpdateTime = millis(); // Reset the idle joke timer
+    if (robot.currentState != IDLE) {
+        robot.lastLcdUpdateTime = millis(); // Reset the idle joke timer only when active
+    }
 
     char line1[17];
     char line2[17];
@@ -302,7 +390,7 @@ void updateLcdDisplay(Robot& robot) {
     static char lastLine1[17] = "";
     static char lastLine2[17] = "";
     if (strcmp(line1, lastLine1) != 0 || strcmp(line2, lastLine2) != 0) {
-        if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        if (lcdAvailable && xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
             lcd->clear(); // Clear only when content changes
             lcd->setCursor(0, 0);
             lcd->print(line1);
@@ -384,6 +472,7 @@ void XboxControllerBluepad::processControllers() {
             if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_MANUAL)) {
                 LOG_INFO("XBOX: TOGGLE_MANUAL button pressed");
                 trigger_rumble(40, 120, 0);
+                robot_ptr->currentNavMode = MANUAL_CONTROL;
                 if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
                     changeState(*robot_ptr, IDLE);
                 } else {
@@ -394,8 +483,13 @@ void XboxControllerBluepad::processControllers() {
             if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_AVOIDANCE)) {
                 LOG_INFO("XBOX: TOGGLE_AVOIDANCE button pressed");
                 trigger_rumble(40, 120, 0);
-                if (robot_ptr->currentState == SMART_AVOIDANCE) changeState(*robot_ptr, IDLE);
-                else changeState(*robot_ptr, SMART_AVOIDANCE);
+                toggleAutonomousMode(*robot_ptr);
+            }
+            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_SENTRY)) {
+                LOG_INFO("XBOX: TOGGLE_SENTRY button pressed");
+                trigger_rumble(40, 120, 0);
+                if (robot_ptr->currentState == SENTRY_MODE) changeState(*robot_ptr, IDLE);
+                else changeState(*robot_ptr, SENTRY_MODE);
             }
             if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_HEADLIGHT)) {
                 LOG_INFO("XBOX: TOGGLE_HEADLIGHT (Button A) pressed - headlight was %s", robot_ptr->headlightOn ? "ON" : "OFF");
@@ -426,6 +520,18 @@ void XboxControllerBluepad::processControllers() {
                 } else {
                     robot_ptr->lcdInfoMode = LCD_INFO_SIMPLE;
                 }
+            }
+            if (WAS_MISC_BUTTON_PRESSED(XBOX_BTN_EMERGENCY_STOP)) {
+                LOG_INFO("XBOX: EMERGENCY STOP button pressed");
+                trigger_rumble(100, 255, 255);
+                robot_ptr->currentNavMode = MANUAL_CONTROL;
+                robot_ptr->manualTargetVelocity = 0;
+                robot_ptr->manualTargetTurn = 0;
+                robot_ptr->currentPwmA = 0;
+                robot_ptr->currentPwmB = 0;
+                Servodirection.write(robot_ptr->servoNeutralDir);
+                Arret();
+                changeState(*robot_ptr, IDLE);
             }
 
             if (WAS_DPAD_PRESSED(DPAD_RIGHT)) {
@@ -481,6 +587,19 @@ void XboxControllerBluepad::processControllers() {
                     robot_ptr->manualTargetTurn = 0; 
                 }
 
+            } else if (robot_ptr->currentState == SENTRY_MODE) {
+                // Joystick activity in sentry mode returns to manual mode
+                int32_t joyY_left = ctl->axisY();
+                int32_t joyX_left = ctl->axisX();
+                if (abs(joyY_left) > XBOX_JOYSTICK_DEADZONE * 3 || abs(joyX_left) > XBOX_JOYSTICK_DEADZONE * 3) {
+                    LOG_INFO("XBOX: Joystick activity detected in SENTRY, switching to MANUAL");
+                    trigger_rumble(50, 100, 0);
+                    robot_ptr->currentNavMode = MANUAL_CONTROL;
+                    if (robot_ptr->targetSpeed == 0) robot_ptr->targetSpeed = VITESSE_MOYENNE;
+                    changeState(*robot_ptr, MANUAL_COMMAND_MODE);
+                }
+                robot_ptr->manualTargetVelocity = 0;
+                robot_ptr->manualTargetTurn = 0;
             } else {
                 // If not in manual mode, ensure targets are zero
                 robot_ptr->manualTargetVelocity = 0;

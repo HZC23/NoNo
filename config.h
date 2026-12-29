@@ -2,7 +2,7 @@
 #define CONFIG_H
 
 // === DEBUG MODE ===
-#define DEBUG_MODE false // Master switch for serial debug output
+#define DEBUG_MODE true // Master switch for serial debug output
 
 // ====================================================
 // === CONFIGURATION ESP32-S3 LITE ===
@@ -19,8 +19,8 @@
 
 // --- SERVOMOTEURS (N'importe quelle pin PWM) ---
 #define PINDIRECTION  1   // Servo Direction
-#define PINTOURELLE_H 2   // Pan
-#define PINTOURELLE_V 4   // Tilt
+#define PINTOURELLE_H 4   // Pan (swapped with V: GPIO 2 was wired to Tilt)
+#define PINTOURELLE_V 2   // Tilt
 
 // --- MOTEURS DC (Pont en H) ---
 #define AIN1          17
@@ -80,7 +80,7 @@
 
 // --- Default Cliff Detection Parameters (Overridden by config.txt) ---
 #define SEUIL_VIDE 50               // Sensor threshold to detect a drop-off/cliff
-#define CLIFF_CHECK_INTERVAL_MS 100 // Interval between cliff checks
+#define CLIFF_CHECK_INTERVAL_MS 2000 // Interval between cliff checks
 
 // --- Default Laser Sensor Parameters (Overridden by config.txt) ---
 #define VL53L1X_TIMING_BUDGET_US 50000          // Time budget (us) for laser sensor measurement
@@ -106,6 +106,7 @@
 #define ULTRASONIC_TRIGGER_PULSE_HIGH_US 10
 #define ULTRASONIC_DURATION_TO_CM_DIVISOR 58
 #define ULTRASONIC_ERROR_VALUE -1
+#define MAX_ULTRASONIC_DISTANCE_CM 400
 
 // --- Timing & Delays ---
 #define CUSTOM_MESSAGE_DURATION_MS 5000 // Duration for custom LCD messages

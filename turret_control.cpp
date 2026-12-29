@@ -4,9 +4,8 @@
 
 // --- Helper for Turret Pitch Stabilization ---
 void stabilizeTurretTilt(Robot& robot) {
-    float pitch = getPitch(robot);
-    // Apply a simple stability factor. The value '0.8' can be tuned.
-    int targetTilt = 90 - (int)(pitch * 0.8);
+    // Use robot.currentPitch already updated in controlTask to avoid redundant I2C reads
+    int targetTilt = 90 - (int)(robot.currentPitch * 0.8);
     robot.turretTiltAngle = constrain(targetTilt, 70, 110); // Physical limits of the servo
 }
 
@@ -17,26 +16,10 @@ void updateTurret(Robot& robot) {
         return;
     }
 
-    // 2. Guard: Check if an active scan is currently using the turret
-    // We assume that states like SMART_AVOIDANCE (during its sub-states) and OBSTACLE_AVOIDANCE
-    // might be performing their own direct tourelle.write() calls.
-    // However, to be consistent, we should centralize even those OR make updateTurret respect them.
-    
-    // For SMART_AVOIDANCE, it uses sub-states for scanning.
-    if (robot.currentState == SMART_AVOIDANCE || robot.currentState == OBSTACLE_AVOIDANCE) {
-        // We only update tilt stabilization, but let the state machine handle PAN
-        if (millis() - robot.lastTurretUpdateTime > 50) {
-            stabilizeTurretTilt(robot);
-            // We DON'T call tourelle.write here to avoid fighting the state machine's scan
-            // But if the state machine is NOT currently moving it (e.g. AVOID_INIT), we might want a default.
-            // For now, let's assume the state machine is boss during avoidance.
-            if (robot.obstacleAvoidanceState == AVOID_MOVE_FORWARD || robot.obstacleAvoidanceState == AVOID_IDLE) {
-                // Not actively scanning, can center or look forward
-                 robot.turretPanAngle = 90;
-                 tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
-            }
-            robot.lastTurretUpdateTime = millis();
-        }
+    // Ces états pilotent eux-mêmes la tourelle : ne rien écraser
+    if (robot.currentState == CHECKING_GROUND || robot.currentState == SENTRY_MODE ||
+        robot.currentState == SMART_AVOIDANCE || robot.currentState == OBSTACLE_AVOIDANCE ||
+        robot.currentState == ANIMATING_HEAD || robot.currentState == EMERGENCY_EVASION) {
         return;
     }
 
@@ -51,14 +34,19 @@ void updateTurret(Robot& robot) {
         switch (robot.currentState) {
             case MOVING_FORWARD:
             case FOLLOW_HEADING:
-            case MAINTAIN_HEADING:
-                // Gentle side-to-side scanning when moving forward
-                robot.turretPanAngle += (2 * robot.turretScanDirection);
-                if (robot.turretPanAngle >= 120 || robot.turretPanAngle <= 60) {
-                    robot.turretScanDirection *= -1;
+            case MAINTAIN_HEADING: {
+                // Balayage par paliers : devant une fois sur deux, assez long pour mesurer
+                static const int pattern[] = {90, 60, 90, 120};
+                static uint8_t step = 0;
+                static uint32_t stepAt = 0;
+                if (millis() - stepAt >= 220) {
+                    stepAt = millis();
+                    step = (step + 1) % 4;
                 }
+                robot.turretPanAngle = pattern[step];
                 break;
-            
+            }
+
             case MANUAL_COMMAND_MODE:
                 if (robot.manualTargetVelocity != 0) {
                     // Look into the turn
@@ -67,7 +55,7 @@ void updateTurret(Robot& robot) {
                         int angleOffset = (robot.manualTargetSteeringAngle - robot.servoNeutralDir);
                         // If steering left (angle < neutral), look left (turret > 90)
                         // Note: Check if steering angle and turret angle directions match
-                        int targetPan = 90 - (angleOffset * 1.2); 
+                        int targetPan = 90 + (TURRET_LOW_ANGLE_IS_LEFT ? -1.2 : 1.2) * angleOffset;
                         robot.turretPanAngle = constrain(targetPan, 30, 150);
                     } else {
                         // Forward/Backward movement - gentle scan
@@ -78,8 +66,8 @@ void updateTurret(Robot& robot) {
                     }
                 } else if (robot.manualTargetTurn != 0) {
                     // Pivoting in place - look in the direction of rotation
-                    if (robot.manualTargetTurn > 0) robot.turretPanAngle = 130; // Looking left
-                    else robot.turretPanAngle = 50; // Looking right
+                    bool left = robot.manualTargetTurn > 0;
+                    robot.turretPanAngle = (left == TURRET_LOW_ANGLE_IS_LEFT) ? 50 : 130;
                 } else {
                     // Stopped - return to center
                     if (robot.turretPanAngle > 92) robot.turretPanAngle -= 2;
@@ -89,10 +77,10 @@ void updateTurret(Robot& robot) {
                 break;
 
             case TURNING_LEFT:
-                robot.turretPanAngle = 135;
+                robot.turretPanAngle = TURRET_LOW_ANGLE_IS_LEFT ? 45 : 135;
                 break;
             case TURNING_RIGHT:
-                robot.turretPanAngle = 45;
+                robot.turretPanAngle = TURRET_LOW_ANGLE_IS_LEFT ? 135 : 45;
                 break;
 
             case CALIBRATING_COMPASS:

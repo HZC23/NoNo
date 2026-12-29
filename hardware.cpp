@@ -9,8 +9,9 @@
 
 
 // --- HARDWARE OBJECTS DEFINITIONS ---
-MX1508 motorA(AIN1, AIN2);
-MX1508 motorB(BIN1, BIN2);
+// Use FAST_DECAY so idle/0 PWM keeps both H-bridge inputs LOW (0) instead of HIGH (255)
+MX1508 motorA(AIN1, AIN2, FAST_DECAY);
+MX1508 motorB(BIN1, BIN2, FAST_DECAY);
 Servo Servodirection;
 Tourelle tourelle(PINTOURELLE_H, PINTOURELLE_V);
 LSM303 *compass;
@@ -65,10 +66,12 @@ void IRAM_ATTR onEcho() {
 Tourelle::Tourelle(int pinH, int pinV) : servoH_pin(pinH), servoV_pin(pinV) {}
 
 void Tourelle::attach() {
-    servoH.attach(servoH_pin);
-    servoV.attach(servoV_pin);
+    servoH.setPeriodHertz(50);
+    servoV.setPeriodHertz(50);
+    int chH = servoH.attach(servoH_pin, 500, 2400);
+    int chV = servoV.attach(servoV_pin, 500, 2400);
     attached = true;
-    LOG_DEBUG("Tourelle servos attached (pins %d, %d)", servoH_pin, servoV_pin);
+    LOG_DEBUG("Tourelle servos attached (H pin %d -> ch %d, V pin %d -> ch %d)", servoH_pin, chH, servoV_pin, chV);
 }
 
 void Tourelle::detach() {
@@ -94,8 +97,8 @@ int Tourelle::getAngleVertical() {
 
 // --- GENERAL ---
 void Arret() {
-    motorA.motorBrake();
-    motorB.motorBrake();
+    motorA.motorStop();
+    motorB.motorStop();
 }
 
 bool runSelfTest(Robot& robot) {
@@ -127,16 +130,35 @@ bool runSelfTest(Robot& robot) {
     Servodirection.write(robot.servoNeutralDir);
     delay(300);
 
-    // Turret Servos
-    LOG_INFO(" - Turret Servos...");
-    tourelle.attach();
-    tourelle.write(45, 90);
-    delay(300);
-    tourelle.write(135, 90);
-    delay(300);
-    tourelle.write(robot.servoNeutralTurret, robot.servoNeutralTurret);
-    delay(300);
-    tourelle.detach();
+    // Turret Servos (test ONE servo at a time to isolate ESP32Servo/timer vs wiring)
+    LOG_INFO(" - Turret Servos (one at a time)...");
+    {
+        Servo testServo;
+        testServo.setPeriodHertz(50);
+        int ch = testServo.attach(PINTOURELLE_H, 500, 2400);
+        LOG_INFO("   * Pan ONLY (H, pin %d -> ch %d): 45 -> 135 -> %d", PINTOURELLE_H, ch, robot.servoNeutralTurret);
+        testServo.write(45);
+        delay(500);
+        testServo.write(135);
+        delay(500);
+        testServo.write(robot.servoNeutralTurret);
+        delay(400);
+        testServo.detach();
+    }
+    delay(200);
+    {
+        Servo testServo;
+        testServo.setPeriodHertz(50);
+        int ch = testServo.attach(PINTOURELLE_V, 500, 2400);
+        LOG_INFO("   * Tilt ONLY (V, pin %d -> ch %d): 45 -> 135 -> %d", PINTOURELLE_V, ch, robot.servoNeutralTurret);
+        testServo.write(45);
+        delay(500);
+        testServo.write(135);
+        delay(500);
+        testServo.write(robot.servoNeutralTurret);
+        delay(400);
+        testServo.detach();
+    }
 
     // 3. Test Motors (Very brief pulse)
     LOG_INFO("3. Testing Motors...");
@@ -159,13 +181,15 @@ bool runSelfTest(Robot& robot) {
     if (robot.laserInitialized) {
         int d = vl53->readRangeContinuousMillimeters() / MM_PER_CM;
         LOG_INFO(" - Laser check: %d cm", d);
-        if (d < 5 || d > 4000) {  // Sanity check: valid range is ~5cm to 4m
+        if (d <= 0 || d > 400) {  // Sanity check: VL53L1X valid range is up to ~400cm
             LOG_ERROR("Laser test FAILED: range %d cm out of bounds", d);
             all_ok = false;
         }
     }
     
-    // Ultrasonic (just a quick check if it's producing data)
+    // Ultrasonic: trigger a ping and wait up to 70ms for echo
+    sensor_update_task(robot);
+    delay(70);
     sensor_update_task(robot);
     LOG_INFO(" - Ultrasonic check: %d cm", robot.dusm);
     if (robot.dusm <= 0) {
@@ -236,133 +260,6 @@ void updateBatteryStatus(Robot& robot) {
 }
 
 
-
-// --- Pathfinding functions ---
-
-// NEW: Centralized scanning function (Non-blocking compatible, but deprecated)
-void scanDistances(Robot& robot) {
-    for (int angle = SCAN_H_START_ANGLE; angle <= SCAN_H_END_ANGLE; angle += SCAN_H_STEP) {
-        robot.turretPanAngle = angle;
-        tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
-        vTaskDelay(pdMS_TO_TICKS(robot.turretScanDelay > 0 ? robot.turretScanDelay : 30)); 
-
-        int distLaser = robot.maxUltrasonicDistance; 
-        if (robot.laserInitialized) {
-            bool ready = false;
-            if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-                ready = vl53->dataReady();
-                xSemaphoreGive(i2cMutex);
-            }
-            if (ready) {
-                if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-                    distLaser = vl53->readRangeContinuousMillimeters() / MM_PER_CM;
-                    if (vl53->timeoutOccurred() || distLaser <= 0) {
-                        distLaser = robot.maxUltrasonicDistance;
-                    }
-                    xSemaphoreGive(i2cMutex);
-                }
-            }
-        }
-        robot.scanDistances[angle] = distLaser;
-    }
-    robot.turretPanAngle = 90;
-    tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
-}
-
-// REFACTORED to use scanDistances
-int findClearestPath(Robot& robot) {
-    scanDistances(robot); // Perform the scan first
-
-    int bestAngle = -1;
-    float maxScore = -9999.0f;
-
-    for (int angle = SCAN_H_START_ANGLE; angle <= SCAN_H_END_ANGLE; angle += SCAN_H_STEP) {
-        int effectiveDist = robot.scanDistances[angle];
-        float angleDeviation = abs(90 - angle);
-        float score = effectiveDist - (angleDeviation * robot.anglePenaltyFactor);
-
-        if (effectiveDist > robot.minDistForValidPath && score > maxScore) {
-            maxScore = score;
-            bestAngle = angle;
-        }
-    }
-    LOG_DEBUG("findClearestPath result: angle=%d", bestAngle);
-    return bestAngle;
-}
-
-// NEW: Advanced pathfinding algorithm
-int findWidestPath(Robot& robot) {
-    scanDistances(robot); // Use the centralized scanner
-
-    int best_start_angle = -1;
-    int max_len = 0;
-    int current_start_angle = -1;
-    int current_len = 0;
-
-    for (int angle = SCAN_H_START_ANGLE; angle <= SCAN_H_END_ANGLE; angle += SCAN_H_STEP) {
-        if (robot.scanDistances[angle] > robot.minDistForValidPath) {
-            if (current_start_angle == -1) {
-                current_start_angle = angle;
-            }
-            current_len++;
-        } else {
-            if (current_len > max_len) {
-                max_len = current_len;
-                best_start_angle = current_start_angle;
-            }
-            current_start_angle = -1;
-            current_len = 0;
-        }
-    }
-    if (current_len > max_len) {
-        max_len = current_len;
-        best_start_angle = current_start_angle;
-    }
-
-    if (best_start_angle != -1) {
-        int middleAngle = best_start_angle + (max_len / 2) * SCAN_H_STEP;
-        LOG_DEBUG("findWidestPath: found path at %d deg", middleAngle);
-        return middleAngle;
-    }
-
-    return -1;
-}
-
-// NEW: Pure mathematical helper (No I/O)
-int evaluateWidestPath(const Robot& robot) {
-    int best_start_angle = -1;
-    int max_len = 0;
-    int current_start_angle = -1;
-    int current_len = 0;
-
-    for (int angle = SCAN_H_START_ANGLE; angle <= SCAN_H_END_ANGLE; angle += SCAN_H_STEP) {
-        if (robot.scanDistances[angle] > robot.minDistForValidPath) {
-            if (current_start_angle == -1) {
-                current_start_angle = angle;
-            }
-            current_len++;
-        } else {
-            if (current_len > max_len) {
-                max_len = current_len;
-                best_start_angle = current_start_angle;
-            }
-            current_start_angle = -1;
-            current_len = 0;
-        }
-    }
-    if (current_len > max_len) {
-        max_len = current_len;
-        best_start_angle = current_start_angle;
-    }
-
-    if (best_start_angle != -1) {
-        int middleAngle = best_start_angle + (max_len / 2) * SCAN_H_STEP;
-        LOG_DEBUG("evaluateWidestPath: found path at %d deg", middleAngle);
-        return middleAngle;
-    }
-
-    return -1;
-}
 
 // Function to clear a stuck I2C bus.
 // To be called before Wire.begin()

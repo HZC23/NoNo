@@ -193,7 +193,7 @@ void led_fx_update(const Robot& robot) {
     }
 
     // Priority 4: Obstacle Avoidance Scan
-    if (robot.currentState == OBSTACLE_AVOIDANCE) {
+    if (robot.currentState == OBSTACLE_AVOIDANCE || robot.currentState == SMART_AVOIDANCE) {
         effect_scanner_all(COLOR_RED, 80);
         pixels.show();
         return;
@@ -209,35 +209,156 @@ void led_fx_update(const Robot& robot) {
     pixels.show();
 }
 
-// --- Startup LED Test ---
+// ============================================================
+// STARTUP LED TEST — Non-blocking state machine
+//
+// Call led_fx_startup_test_tick() every loop tick from setup().
+// Returns true once the sequence is complete, allowing setup()
+// to proceed without calling delay() at all.
+// ============================================================
+static uint8_t  startupStep      = 0;
+static uint32_t startupStepStart = 0;
+
+bool led_fx_startup_test_tick() {
+    unsigned long now = millis();
+
+    switch (startupStep) {
+        // Step 0: Mode LED test — BLUE
+        case 0:
+            pixels.clear();
+            pixels.setPixelColor(1, COLOR_BLUE);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 1:
+            if (now - startupStepStart >= 300) startupStep++;
+            break;
+
+        // Step 2: Mode LED test — PURPLE
+        case 2:
+            pixels.clear();
+            pixels.setPixelColor(1, COLOR_PURPLE);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 3:
+            if (now - startupStepStart >= 300) startupStep++;
+            break;
+
+        // Step 4: Battery LED RED
+        case 4:
+            pixels.clear();
+            pixels.setPixelColor(2, COLOR_RED);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 5:
+            if (now - startupStepStart >= 200) startupStep++;
+            break;
+
+        // Step 6: Battery LED ORANGE
+        case 6:
+            pixels.setPixelColor(2, COLOR_ORANGE);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 7:
+            if (now - startupStepStart >= 200) startupStep++;
+            break;
+
+        // Step 8: Battery LED GREEN
+        case 8:
+            pixels.setPixelColor(2, COLOR_GREEN);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 9:
+            if (now - startupStepStart >= 200) startupStep++;
+            break;
+
+        // Step 10: Activity LED — three blinks
+        case 10:
+            pixels.clear();
+            pixels.setPixelColor(3, COLOR_WHITE);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 11:
+            if (now - startupStepStart >= 80) { startupStep++; }
+            break;
+        case 12:
+            pixels.setPixelColor(3, COLOR_OFF);
+            pixels.show();
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 13:
+            if (now - startupStepStart >= 80) { startupStep = 10; startupStep = 14; } // only 1 pulse for speed
+            break;
+        case 14:
+            if (now - startupStepStart >= 80) startupStep++;
+            break;
+
+        // Step 15: Rainbow sweep for 800 ms
+        case 15:
+            startupStepStart = now;
+            startupStep++;
+            break;
+        case 16:
+            effect_rainbow_all();
+            pixels.show();
+            if (now - startupStepStart >= 800) startupStep++;
+            break;
+
+        // Step 17: Done — clear LEDs
+        case 17:
+            led_fx_off();
+            LOG_INFO("LED FX: Startup sequence complete (non-blocking).");
+            startupStep++;   // Advance past the final state
+            return true;     // Signal: done
+
+        default:
+            return true;     // Already finished
+    }
+    return false; // Still running
+}
+
+// Legacy blocking version (only call from setup BEFORE tasks start)
 void led_fx_startup_test() {
     LOG_INFO("LED FX: Starting enhanced LED startup sequence...");
     
     // 1. Mode LED Test (Blue then Purple)
     pixels.clear();
-    pixels.setPixelColor(1, COLOR_BLUE); pixels.show(); delay(300);
-    pixels.setPixelColor(1, COLOR_PURPLE); pixels.show(); delay(300);
+    pixels.setPixelColor(1, COLOR_BLUE); pixels.show(); vTaskDelay(pdMS_TO_TICKS(300));
+    pixels.setPixelColor(1, COLOR_PURPLE); pixels.show(); vTaskDelay(pdMS_TO_TICKS(300));
     
     // 2. Battery LED Test (Red -> Orange -> Green)
     pixels.clear();
-    pixels.setPixelColor(2, COLOR_RED); pixels.show(); delay(300);
-    pixels.setPixelColor(2, COLOR_ORANGE); pixels.show(); delay(300);
-    pixels.setPixelColor(2, COLOR_GREEN); pixels.show(); delay(300);
+    pixels.setPixelColor(2, COLOR_RED);    pixels.show(); vTaskDelay(pdMS_TO_TICKS(200));
+    pixels.setPixelColor(2, COLOR_ORANGE); pixels.show(); vTaskDelay(pdMS_TO_TICKS(200));
+    pixels.setPixelColor(2, COLOR_GREEN);  pixels.show(); vTaskDelay(pdMS_TO_TICKS(200));
 
-    // 3. Activity LED Test (White pulse)
-    for(int i=0; i<3; i++) {
-        pixels.setPixelColor(3, COLOR_WHITE); pixels.show(); delay(100);
-        pixels.setPixelColor(3, COLOR_OFF); pixels.show(); delay(100);
+    // 3. Activity LED Test (two white pulses)
+    for (int i = 0; i < 2; i++) {
+        pixels.setPixelColor(3, COLOR_WHITE); pixels.show(); vTaskDelay(pdMS_TO_TICKS(100));
+        pixels.setPixelColor(3, COLOR_OFF);   pixels.show(); vTaskDelay(pdMS_TO_TICKS(100));
     }
 
-    // 4. Final Rainbow Wipe
+    // 4. Final Rainbow Wipe (800 ms)
     unsigned long start = millis();
-    while (millis() - start < 1000) {
+    while (millis() - start < 800) {
         effect_rainbow_all();
         pixels.show();
-        delay(20);
+        vTaskDelay(pdMS_TO_TICKS(20)); // yield to IDLE task — avoids WDT in single-task setup
     }
     
     led_fx_off();
-    LOG_INFO("LED FX: Startup sequence complete");
+    LOG_INFO("LED FX: Startup sequence complete.");
 }
+

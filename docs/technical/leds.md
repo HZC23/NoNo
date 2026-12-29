@@ -1,61 +1,25 @@
-# Système de LEDs (NeoPixel)
+# Effets des LEDs NeoPixel
 
-Le robot Nono est équipé de 4 LEDs NeoPixel (WS2812B) pour fournir un retour visuel sur son état de fonctionnement, le niveau de batterie et les alertes de sécurité.
+Le firmware initialise quatre NeoPixels WS2812 sur `NEOPIXEL_PIN` (GPIO 48) et actualise l'affichage toutes les 40 ms environ. Les effets sont implémentés dans [`led_fx.cpp`](../../led_fx.cpp); le nombre et la broche sont configurés dans [`config.h`](../../config.h).
 
-## Configuration Matérielle
+## Effets prioritaires
 
-- **Broche (PIN) :** 48 (Souvent la LED intégrée sur l'ESP32-S3)
-- **Nombre de LEDs :** 4
-  - **LED 0 :** LED "Système" (interne ou de diagnostic).
-  - **LED 1, 2, 3 :** LEDs "Visibles" (externes, montées sur le châssis).
+Ces états remplacent les effets individuels des LEDs :
 
-## États et Effets Visuels
+| État | Effet |
+|---|---|
+| Évasion d'urgence ou robot confirmé bloqué | Toutes les LEDs clignotent blanc/rouge. |
+| `CLIFF_DETECTED` | Toutes les LEDs clignotent orange/éteint. |
+| `CALIBRATING_COMPASS` | Arc-en-ciel tournant sur les quatre LEDs. |
+| `OBSTACLE_AVOIDANCE` ou `SMART_AVOIDANCE` | Scanner rouge sur les quatre LEDs. |
 
-Le système de LEDs suit une hiérarchie de priorité. Les états critiques surchargent les états normaux.
+## Affichage standard
 
-### Priorités Hautes (Alertes)
+| LED | Indication |
+|---:|---|
+| 0 | Battement vert; clignotement rouge si batterie critique ou robot bloqué; orange clignotant en état `CLIFF_DETECTED`. |
+| 1 | Bleu en mode manuel; violet en mode autonome; cyan en sentinelle. |
+| 2 | Vert si batterie normale; orange si faible; rouge clignotant si critique. |
+| 3 | Activité : vert pour mouvement avant/suivi de cap, rouge pour recul, jaune pour virage, bleu pour scan ou attente tourelle, éteint au repos. Clignote blanc si un obstacle est très proche. |
 
-| État | Priorité | Effet Visuel | Description |
-| :--- | :--- | :--- | :--- |
-| **Batterie Critique** | 1 | Rouge clignotant (toutes) | Tension batterie en dessous du seuil critique. |
-| **Falaise Détectée** | 2 | Orange clignotant (visibles) | Le capteur de sol a détecté un vide. |
-| **Collision (Bumper)** | 3 | Rouge/Blanc clignotant rapide | Le bumper a été activé. |
-
-### États de Fonctionnement (Standard)
-
-| État | Effet Visuel | Description |
-| :--- | :--- | :--- |
-| **IDLE (Attente)** | Bleu "Respiration" | Le robot est immobile et attend une commande. |
-| **Mouvement Avant** | Vert Fixe | Modes manuel ou autonome vers l'avant. |
-| **Mouvement Arrière** | Orange Fixe | Le robot recule. |
-| **Virage Gauche** | Jaune (LED 3) | Indicateur de direction gauche. |
-| **Virage Droite** | Jaune (LED 1) | Indicateur de direction droite. |
-| **Évitement d'obstacle** | "Cylon" Rouge | Balayage de gauche à droite en rouge. |
-| **Mode Sentinelle (Scan)** | "Cylon" Bleu | Balayage de gauche à droite en bleu. |
-| **Mode Sentinelle (Alerte)**| Rouge/Jaune clignotant | Cible détectée ou alarme active. |
-| **Calibration Boussole** | Arc-en-ciel tournant | Procédure de calibration du magnétomètre. |
-| **Batterie Faible** | Jaune pulsant | Indicateur de batterie faible (non critique). |
-
-## Améliorations du Système
-
-### 1. Gestion de la LED Système (LED 0)
-La LED 0 est réservée aux diagnostics système :
-- **Clignotement Vert :** Système OK / Boucle principale active.
-- **Bleu Fixe :** Connexion Bluetooth active.
-- **Violet :** Accès Carte SD / Logging.
-- **Rouge :** Erreur Système (I2C, Capteurs, etc.).
-
-### 2. Animations et Transitions
-Le système utilise des fonctions d'interpolation pour des transitions fluides entre les couleurs, évitant les changements brusques.
-
-### 3. Abstraction des Effets
-Les effets sont isolés dans des fonctions dédiées pour faciliter l'ajout de nouveaux comportements sans complexifier la boucle principale `led_fx_update`.
-
-## Utilisation dans le Code
-
-Le fichier `src/led_fx.cpp` contient toute la logique. L'initialisation se fait via `led_fx_init()` et la mise à jour périodique via `led_fx_update(const Robot& robot)`.
-
-```cpp
-// Exemple d'appel dans la boucle principale
-led_fx_update(robot);
-```
+`SMART_AVOIDANCE` et `OBSTACLE_AVOIDANCE` utilisent l'effet scanner rouge prioritaire. L'ordre effectif est celui des conditions de priorité de `led_fx_update()`. Les couleurs ne signalent pas une connexion Bluetooth, un accès SD ou une erreur I2C dédiée.

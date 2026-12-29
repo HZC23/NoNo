@@ -1,31 +1,23 @@
-# Référence des Commandes Série
+# Référence des commandes série
 
-Ce document détaille toutes les commandes texte qui peuvent être envoyées au robot Nono via une connexion série (USB).
+Les commandes sont envoyées par USB série à **115200 bauds**. Chaque commande se termine par un retour chariot ou une nouvelle ligne. Les noms de commande et valeurs textuelles sont comparés sans tenir compte des majuscules.
 
-## Format Général
+## Commandes prises en charge
 
-Toutes les commandes suivent une structure `CLÉ:VALEUR` et doivent se terminer par un caractère de nouvelle ligne (`\n`). Les clés de commande ne sont pas sensibles à la casse (ex: `L:ON` et `l:on` sont identiques).
+| Format | Effet |
+|---|---|
+| `M:vitesse,virage` | Active le contrôle manuel et demande une vitesse avant/arrière et une rotation. Exemple : `M:150,50`. Les valeurs sont utilisées comme consignes; les limites effectives dépendent du code de contrôle moteur. `M:0,0` arrête le robot. |
+| `E:IDLE` | Arrête les actions et repasse en contrôle manuel. |
+| `E:AVOID` | Active la navigation autonome et l'évitement intelligent. |
+| `E:SENTRY` | Active le mode sentinelle. |
+| `SM:XBOX` | Enregistre le mode de communication Xbox dans la mémoire persistante. Un redémarrage est nécessaire pour appliquer le mode. |
+| `SM:SERIAL` | Enregistre le mode série. Un redémarrage est nécessaire pour appliquer le mode. |
+| `lcd_log:0` / `lcd_log:1` | Désactive/active l'affichage des journaux sur l'écran LCD. |
 
----
+Exemple : envoyer `E:AVOID` suivi de `\n`.
 
-## Référence des Commandes
+## Réponses et télémétrie
 
-| Clé | Paramètres | Description | Exemple |
-| :--- | :--- | :--- | :--- |
-| `M` | `vitesse,virage` | **Move**: Contrôle directement les moteurs. `vitesse` est la vitesse avant/arrière (-255 à 255), `virage` est la composante de rotation (-255 à 255). Non-persistant. | `M:150,50` |
-| `G` | `cap` | **Goto**: Fait pivoter le robot vers le `cap` absolu spécifié (0-359 degrés) et active le mode `FOLLOW_HEADING`. | `G:90` |
-| `S` | `vitesse` | **Speed**: Définit la vitesse cible manuelle (`vitesseCible`) de 0 à 255. | `S:200` |
-| `CO`| `offset` | **Compass Offset**: Applique une correction permanente (en degrés) au cap de la boussole. | `CO:-5.5` |
-| `SM`| `XBOX` ou `SERIAL` | **Set Mode**: Change le mode de contrôle principal et redémarre le robot. ⚠️ **AVERTISSEMENT** : cette commande redémarre le robot, ce qui peut interrompre les tâches en cours ou être dangereux si le robot est en mouvement. Arrêtez le robot, assurez-vous qu'il est en sécurité, et vérifiez que l'environnement est sûr avant d'émettre cette commande. | `SM:XBOX` |
-| `E` | `mode` | **État**: Change l'état comportemental du robot. Voir les modes ci-dessous. | `E:AVOID` |
-| `L` | `ON`, `OFF`, `TOGGLE` | **Light**: Contrôle les phares. | `L:ON` |
+Les commandes ne renvoient pas de réponse structurée d'accusé de réception. La télémétrie périodique est une ligne JSON contenant `state`, `heading`, `distance`, `distanceLaser`, `battery` et `speedTarget`.
 
----
-## Modes disponibles pour la commande `E:`
-
--   `IDLE`: Arrête toutes les actions.
--   `AVOID`: Active le mode autonome `OBSTACLE_AVOIDANCE`.
--   `SENTRY`: Active le mode `SENTRY_MODE`.
--   `CALIBRATE`: Démarre la procédure de calibrage de la boussole (15 sec).
--   `TOGGLE_AVOID`: Bascule (active/désactive) le mode `OBSTACLE_AVOIDANCE`.
--   `TOGGLE_SENTRY`: Bascule (active/désactive) le mode `SENTRY_MODE`.
+Les commandes `G`, `S`, `CO`, `L` et `CALIBRATE` mentionnées dans des notes antérieures ne sont pas traitées par l'analyseur série actuel. Pour les actions de la manette, voir le [guide du contrôleur](controller_guide.md).

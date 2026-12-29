@@ -12,14 +12,10 @@ void sensor_init() {
   LOG_DEBUG("Ultrasonic sensor and motor switch initialized.");
 }
 
-// Non-blocking task to update sensor readings
-void sensor_update_task(Robot& robot) {
-  static unsigned long last_ping_time = 0;
+void updateMotorSwitch(Robot& robot) {
   static unsigned long last_switch_check_time = 0;
-  unsigned long current_time_micros = micros();
   unsigned long current_time_ms = millis();
 
-  // 0. Update motor power switch state (with simple debounce)
   if (current_time_ms - last_switch_check_time > 100) {
     last_switch_check_time = current_time_ms;
     // Assuming active-low (switch connects to GND when motors are powered)
@@ -33,6 +29,12 @@ void sensor_update_task(Robot& robot) {
         }
     }
   }
+}
+
+// Non-blocking task to update sensor readings
+void sensor_update_task(Robot& robot) {
+  static unsigned long last_ping_time = 0;
+  unsigned long current_time_micros = micros();
 
   // 1. Check if a new echo has been received from the ISR
   if (echo_received) {
@@ -40,14 +42,15 @@ void sensor_update_task(Robot& robot) {
     noInterrupts();
     unsigned long local_echo_start = echo_start_time;
     unsigned long local_echo_end = echo_end_time;
+    echo_received = false; // Reset the flag inside critical section
     interrupts();
     
-    echo_received = false; // Reset the flag for the next reading
     unsigned long duration = local_echo_end - local_echo_start;
 
     // Check for a valid duration. Anything over the timeout is invalid.
     if (duration > 0 && duration < ULTRASONIC_PULSE_TIMEOUT_US) {
       robot.dusm = duration / ULTRASONIC_DURATION_TO_CM_DIVISOR;
+      percAddUltrasonic(robot.perc, robot.dusm, millis());
     } else {
       robot.dusm = ULTRASONIC_ERROR_VALUE;
     }
@@ -77,4 +80,51 @@ void sensor_update_task(Robot& robot) {
     delayMicroseconds(ULTRASONIC_TRIGGER_PULSE_HIGH_US);
     digitalWrite(TRIGGER, LOW);
   }
+}
+
+// Unique lecteur du VL53L1X : valide la mesure, la date et la range dans la carte.
+void perception_update(Robot& robot) {
+  static int prevPan = 90, prevTilt = 90;
+  static uint32_t stableFrom = 0;
+  uint32_t now = millis();
+
+  int dPan = abs(robot.turretPanAngle - prevPan);
+  int dTilt = abs(robot.turretTiltAngle - prevTilt);
+  if (dPan >= 4 || dTilt >= 8) {
+    // trajet du servo (~2 ms/deg) + amortissement + un cycle de mesure complet
+    stableFrom = now + 2 * max(dPan, dTilt) + 40 + robot.laserTimingBudget / 1000;
+  }
+  prevPan = robot.turretPanAngle;
+  prevTilt = robot.turretTiltAngle;
+
+  if (!robot.laserInitialized) return;
+  if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) != pdTRUE) return;
+  bool ready = vl53->dataReady();
+  if (ready) vl53->read(false);
+  xSemaphoreGive(i2cMutex);
+  if (!ready) return;
+
+  int cm;
+  switch (vl53->ranging_data.range_status) {
+    case VL53L1X::RangeValid:
+    case VL53L1X::RangeValidMinRangeClipped:
+    case VL53L1X::RangeValidNoWrapCheckFail:
+      cm = max(1, vl53->ranging_data.range_mm / MM_PER_CM);
+      break;
+    case VL53L1X::SignalFail:
+    case VL53L1X::OutOfBoundsFail:
+      cm = PERC_FAR_CM;           // rien à portée
+      break;
+    default:
+      return;                     // mesure douteuse : ignorée
+  }
+  robot.distanceLaser = cm;
+
+  if ((int32_t)(now - stableFrom) >= 0) {
+    robot.settledCm = cm;
+    robot.settledSampleMs = now;
+    if (robot.currentState != CHECKING_GROUND) percAddLaser(robot.perc, robot.turretPanAngle, cm, now);
+  }
+  int ahead = percSector(robot.perc, 80, 100, now);
+  robot.obstacleDetectedByLaser = (ahead != PERC_UNKNOWN && ahead <= PERC_STOP_CM);
 }

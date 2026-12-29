@@ -136,6 +136,14 @@ void calibrateCompass(Robot& robot) {
     static bool calibrationStarted = false;
     static unsigned long lastLcdUpdateTime = 0;
 
+    if (!robot.compassInitialized) {
+        LOG_ERROR("Calibration impossible: compas non initialise!");
+        setLcdText(robot, "ERREUR COMPAS");
+        calibrationStarted = false;
+        changeState(robot, IDLE);
+        return;
+    }
+
     if (!calibrationStarted) {
         LOG_INFO("=== CALIBRATION DU COMPAS (360 DEGRES) ===");
         robot.magMin = {COMPASS_MAX_INT16, COMPASS_MAX_INT16, COMPASS_MAX_INT16};
@@ -155,19 +163,25 @@ void calibrateCompass(Robot& robot) {
         char buffer[17];
         snprintf(buffer, sizeof(buffer), "Calib: %d%%", progress);
         
-        lcd->setCursor(0, 1);
-        lcd->print(buffer);
+        if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+            lcd->setCursor(0, 1);
+            lcd->print(buffer);
+            xSemaphoreGive(i2cMutex);
+        }
         lastLcdUpdateTime = millis();
     }
 
     if (elapsed < COMPASS_CALIBRATION_DURATION_MS) {
-        compass->read();
-        robot.magMin.x = min(robot.magMin.x, compass->m.x);
-        robot.magMin.y = min(robot.magMin.y, compass->m.y);
-        robot.magMin.z = min(robot.magMin.z, compass->m.z);
-        robot.magMax.x = max(robot.magMax.x, compass->m.x);
-        robot.magMax.y = max(robot.magMax.y, compass->m.y);
-        robot.magMax.z = max(robot.magMax.z, compass->m.z);
+        if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+            compass->read();
+            xSemaphoreGive(i2cMutex);
+            robot.magMin.x = min(robot.magMin.x, compass->m.x);
+            robot.magMin.y = min(robot.magMin.y, compass->m.y);
+            robot.magMin.z = min(robot.magMin.z, compass->m.z);
+            robot.magMax.x = max(robot.magMax.x, compass->m.x);
+            robot.magMax.y = max(robot.magMax.y, compass->m.y);
+            robot.magMax.z = max(robot.magMax.z, compass->m.z);
+        }
     } else if (elapsed > COMPASS_CALIBRATION_TIMEOUT_MS) {
         // Safety timeout to prevent getting stuck in this state forever
         LOG_ERROR("=== CALIBRATION TIMEOUT ===");

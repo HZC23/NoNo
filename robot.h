@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "perception.h"
 #include <LSM303.h> // Required for the vector type in the Robot struct
 
 enum LcdAnimationState {
@@ -250,17 +251,22 @@ struct Robot {
 
     unsigned long lastScanTime;
 
-    int scanDistances[SCAN_DISTANCE_ARRAY_SIZE]; // To store distances for angles 0-180
 
-    int bestAvoidAngle;
 
     float anglePenaltyFactor;
 
-    int quickScanLeftDist;  // For smart avoidance
-
-    int quickScanRightDist; // For smart avoidance
 
 
+
+
+    // Perception et évitement
+    Perception perc;
+    uint32_t settledSampleMs = 0;   // dernière mesure laser prise tourelle immobile
+    int      settledCm = 0;
+    float    evadeOffsetDeg = 0;    // + = droite
+    int      blockedCount = 0;
+    uint32_t lastBlockedMs = 0;
+    bool     alternateLeft = true;
 
     // Turret
     int turretPanAngle = 90;

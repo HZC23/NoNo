@@ -1,64 +1,54 @@
-# Matériel du Robot NoNo
+# Matériel du robot NoNo
 
-Ce document liste les composants électroniques et leur câblage pour la carte de développement Freenove ESP32-S3.
+Cette page décrit les périphériques attendus par le firmware et les broches définies dans [`config.h`](../../config.h). Confirmer le câblage réel du robot avant toute modification : le fichier de configuration décrit les broches utilisées par le code, pas nécessairement les révisions matérielles présentes.
 
-## Composants Principaux
+## Périphériques utilisés
 
-| Composant | Modèle/Type | Rôle |
-| :--- | :--- | :--- |
-| **Microcontrôleur** | Freenove ESP32-S3-WROOM | Cerveau du robot, exécute le firmware. |
-| **Driver Moteurs** | MX1508 | Contrôle la vitesse et la direction des deux moteurs de propulsion. |
-| **Communication** | ESP32-S3 Built-in Bluetooth | Communication sans fil avec une manette de jeu compatible Bluepad32. |
+| Périphérique | Interface | Usage firmware |
+|---|---|---|
+| Carte Freenove ESP32-S3 Lite / ESP32-S3 | — | Exécute le firmware PlatformIO. |
+| Driver double MX1508 et deux moteurs DC | 4 sorties moteur | Propulsion différentielle. |
+| LSM303 | I2C | Magnétomètre pour le cap et accéléromètre pour inclinaison/impacts. |
+| HC-SR04 | TRIGGER/ECHO | Mesure ultrasonique; l'écho est mesuré par interruption. |
+| VL53L1X | I2C | Mesure laser ToF en continu. |
+| Capteur PIR | Entrée numérique | Détection de mouvement du mode sentinelle. |
+| Diviseur de tension batterie | Entrée analogique | Mesure VBAT et calcul du pourcentage. |
+| Interrupteur moteur et contact bumper | Entrée numérique | Coupure des moteurs et détection de collision. |
+| Servos de direction et tourelle Pan/Tilt | PWM | Direction et orientation de la tourelle. |
+| Quatre NeoPixels | Signal numérique | État, activité et alertes. |
+| Phare et buzzer | Sorties numériques | Éclairage et signal sonore. |
+| LCD RGB 16×2 | I2C | État et informations du robot. |
+| Lecteur microSD | SPI | `/config.txt` et fichiers de blagues. |
 
-## Capteurs
+## Brochage configuré
 
-| Capteur | Modèle | Interface | Rôle |
-| :--- | :--- | :--- | :--- |
-| **Centrale inertielle** | LSM303 | I2C | Fournit les données de l'accéléromètre et du magnétomètre pour le calcul du cap. |
-| **Distance (Ultrasons)** | HC-SR04 | Digital | Détection d'obstacles à moyenne portée. |
-| **Distance (Laser)** | VL53L1X | I2C | Mesure de distance précise à courte portée (Time-of-Flight). |
-| **Détection de mouvement**| PIR Sensor | Digital | Détecte les mouvements pour le mode sentinelle. |
-| **Tension Batterie** | Pont diviseur | Analog | Mesure la tension de la batterie. |
-| **Contacteur (Bumper)**| Bouton poussoir | Digital | Détecte les collisions frontales. |
+| GPIO ESP32-S3 | Signal | Constante |
+|---:|---|---|
+| 1 | Servo direction | `PINDIRECTION` |
+| 2 | Servo tilt de tourelle | `PINTOURELLE_V` |
+| 4 | Servo pan de tourelle | `PINTOURELLE_H` |
+| 5 | Mesure analogique batterie | `VBAT` |
+| 6 | HC-SR04 trigger | `TRIGGER` |
+| 7 | HC-SR04 echo | `ECHO` |
+| 8 | Moteur B, entrée 2 | `BIN2` |
+| 9 | I2C SCL | `SCL_PIN` |
+| 10 | I2C SDA | `SDA_PIN` |
+| 14 | Signal PIR | `PIR` |
+| 15 | Interrupteur d'alimentation moteur | `PIN_MOTOR_SWITCH` |
+| 16 | Moteur B, entrée 1 | `BIN1` |
+| 17 | Moteur A, entrée 1 | `AIN1` |
+| 18 | Moteur A, entrée 2 | `AIN2` |
+| 21 | Bumper (entrée avec pull-up) | `INTERUPTPIN` |
+| 38 | microSD MOSI | `SD_MOSI` |
+| 39 | microSD SCK | `SD_SCK` |
+| 40 | microSD MISO | `SD_MISO` |
+| 41 | microSD CS | `SD_CS_PIN` |
+| 42 | Buzzer | `BUZZER_PIN` |
+| 45 | Phare | `PIN_PHARE` |
+| 48 | NeoPixels (4) | `NEOPIXEL_PIN` |
 
+## Bus et limites documentées
 
-## Actionneurs et Interface
-
-| Actionneur/Interface | Modèle/Type | Rôle |
-| :--- | :--- | :--- |
-| **Moteurs (x2)** | Moteur DC standard | Propulsion du robot (direction différentielle). |
-| **Servomoteurs (x3)** | SG90 ou équivalent | Contrôlent les mouvements Pan/Tilt de la tourelle et la direction (Ackermann, optionnel). |
-| **LEDs RGB** | Adafruit NeoPixel (x4) | Bande de LEDs pour le retour visuel. |
-| **Phare** | LED haute luminosité | Éclairage avant. |
-| **Écran LCD** | LCD I2C 16x2 | I2C | Affiche l'état, la télémétrie et les menus. |
-| **Lecteur de carte** | MicroSD Card Reader | SPI | Stockage de fichiers (configuration, blagues, etc.). |
-
----
-
-## Tableau de Câblage (Pinout ESP32-S3)
-
-Ce tableau est basé sur les constantes définies dans `src/config.h`.
-
-| Pin ESP32-S3 | Composant | Description |
-| :--- | :--- | :--- |
-| **10** | Bus I2C | SDA (Serial Data) |
-| **9** | Bus I2C | SCL (Serial Clock) |
-| **17** | Driver Moteur A | AIN1 |
-| **18** | Driver Moteur A | AIN2 |
-| **8** | Driver Moteur B | BIN1 |
-| **16** | Driver Moteur B | BIN2 |
-| **1** | Servo Direction | (Ackermann, optionnel) |
-| **2** | Servo Tourelle Pan | Horizontal (PINTOURELLE_H) |
-| **4** | Servo Tourelle Tilt | Vertical (PINTOURELLE_V) |
-| **6** | Capteur Ultrasons | TRIGGER |
-| **7** | Capteur Ultrasons | ECHO |
-| **5** | Mesure Batterie | VBAT (Entrée analogique) |
-| **14** | Capteur PIR | Signal de sortie |
-| **15** | Commutateur Moteur | PIN_MOTOR_SWITCH (Activation moteur) |
-| **21** | Bouton Interruption | INTERUPTPIN (Bumper) |
-| **48** | LEDs NeoPixel | NEOPIXEL_PIN |
-| **45** | Phare | PIN_PHARE |
-| **41** | Carte SD | CS (Chip Select) |
-| **39** | Carte SD | SCK (Serial Clock) |
-| **40** | Carte SD | MISO (Master In Slave Out) |
-| **38** | Carte SD | MOSI (Master Out Slave In) |
+- I2C utilise SDA GPIO 10 et SCL GPIO 9, configuré à 400 kHz dans `setup()`. L'adresse LCD configurée est `0x60`; le code initialise également le LSM303 et le VL53L1X sur ce bus.
+- La carte SD utilise le bus SPI avec les broches ci-dessus.
+- Les broches sont définies par le firmware; vérifier tension, alimentation servo/moteur, masse commune et capacités de la carte avant raccordement. Cette page ne spécifie pas les tensions nominales des modules non identifiés.

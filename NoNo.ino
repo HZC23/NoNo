@@ -107,7 +107,7 @@ void setup() {
       } else {
         LOG_ERROR("SD Card Error and LCD not available!");
       }
-      while (true);
+      while (true) { delay(100); }
     }
     
     if (robot.activeCommMode == COMM_MODE_XBOX) {
@@ -124,6 +124,8 @@ void setup() {
     attachInterrupt(digitalPinToInterrupt(INTERUPTPIN), onBumperPress, FALLING);
     pinMode(PIN_PHARE, OUTPUT);
     digitalWrite(PIN_PHARE, HIGH);
+    pinMode(BUZZER_PIN, OUTPUT);
+    digitalWrite(BUZZER_PIN, LOW);
     
     sensor_init();
     compass_init(robot);
@@ -131,23 +133,30 @@ void setup() {
     if (!vl53->init()) {
       LOG_ERROR("Failed to detect and initialize VL53L1X sensor!");
       setLcdText(robot, "Laser Error!");
-      while (1);
+      while (1) { delay(100); }
     } else {
       LOG_INFO("VL53L1X sensor initialized.");
       robot.laserInitialized = true;
-      vl53->setDistanceMode(VL53L1X::Long);
+      vl53->setDistanceMode(VL53L1X::Medium);
       vl53->setMeasurementTimingBudget(robot.laserTimingBudget);
       vl53->startContinuous(robot.laserInterMeasurementPeriod);
     }
+
+    // Allocate dedicated LEDC timers for ESP32Servo so Pan, Tilt and Steering don't collide
+    ESP32PWM::allocateTimer(0);
+    ESP32PWM::allocateTimer(1);
+    ESP32PWM::allocateTimer(2);
+    ESP32PWM::allocateTimer(3);
+    Servodirection.setPeriodHertz(50);
+    int dirCh = Servodirection.attach(PINDIRECTION, 500, 2400);
+    LOG_DEBUG("Steering servo attached (pin %d -> ch %d)", PINDIRECTION, dirCh);
+    Servodirection.write(robot.servoNeutralDir);
 
     // Run formal self-test before proceeding
     bool selfTestPassed = runSelfTest(robot);
     if (!selfTestPassed) {
         LOG_WARN("Self-test reported failures - proceeding anyway");
     }
-
-    Servodirection.attach(PINDIRECTION);
-    Servodirection.write(robot.servoNeutralDir);
     
     // Test turret servo at startup to verify it's working
     LOG_INFO("Testing turret servo at neutral position...");
@@ -206,28 +215,32 @@ void controlTask(void* pvParameters) {
                 xboxController.processControllers();
             }
 
-            // 2. Safety override: check hardware bumper from ISR
+            // 2. Hard Safety override: check hardware bumper from ISR immediately
             if (bumperPressed) {
                 bumperPressed = false;
-                if (robot.currentState != EMERGENCY_EVASION && robot.currentState != MANUAL_COMMAND_MODE) {
+                if (robot.currentState != EMERGENCY_EVASION && robot.currentState != IDLE &&
+                    robot.currentState != SENTRY_MODE && robot.currentState != CALIBRATING_COMPASS) {
                     trigger_rumble(100, 0, 255);
                     robot.stateBeforeEvasion = robot.currentState;
+                    robot.evasionState = EVADE_START;
                     changeState(robot, EMERGENCY_EVASION, AVOID_IDLE);
                 }
             }
 
-            // 3. Safety override: critical battery check
-            if (robot.batteryIsCritical) {
+            // 2.5. Always read motor power switch so it can recover when turned back on
+            updateMotorSwitch(robot);
+
+            // 3. Absolute safety overrides: critical battery or emergency power cutoff (switch)
+            if (robot.batteryIsCritical || !robot.motorPowerOn) {
                 Arret();
-                // Skip sensor reading and motor regulation to stay parked safely
+                robot.currentPwmA = 0;
+                robot.currentPwmB = 0;
+                // Skip all normal movements and sensor updates to remain safely stopped
             } else {
                 // 4. Update non-blocking sensors (ultrasonic)
                 sensor_update_task(robot);
 
-                // 5. Update Turret stabilization/movements
-                updateTurret(robot);
-
-                // 6. Update I2C sensors with dedicated mutex & short timeouts
+                // 5. Update I2C sensors with dedicated mutex & short timeouts
                 if (robot.currentState != IDLE || (millis() - robot.lastCompassReadTime > COMPASS_READ_INTERVAL_MS)) {
                     float heading = getCalibratedHeading(robot);
                     if (!std::isnan(heading)) {
@@ -237,29 +250,13 @@ void controlTask(void* pvParameters) {
                 }
                 robot.currentPitch = getPitch(robot);
 
-                if (robot.laserInitialized) {
-                    bool ready = false;
-                    if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-                        ready = vl53->dataReady();
-                        xSemaphoreGive(i2cMutex);
-                    }
-                    if (ready) {
-                        int dist = -1;
-                        if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
-                            dist = vl53->readRangeContinuousMillimeters();
-                            if (vl53->timeoutOccurred()) {
-                                LOG_WARN("Laser read timeout");
-                            }
-                            xSemaphoreGive(i2cMutex);
-                        }
-                        if (dist > 0) {
-                            robot.distanceLaser = dist / MM_PER_CM;
-                        }
-                    }
-                }
+                // 6. Update Turret stabilization/movements (uses robot.currentPitch)
+                updateTurret(robot);
 
-                // 7. Motor control regulation & state machine step
-                updateMotorControl(robot);
+                perception_update(robot);
+
+                // 7. State machine dispatch & motor control routing
+                dispatchMode(robot);
             }
 
             xSemaphoreGive(robotMutex);

@@ -32,10 +32,20 @@ void initializeRobot(Robot& robot) {
     robot.seuilVide = SEUIL_VIDE;
     robot.laserTimingBudget = VL53L1X_TIMING_BUDGET_US;
     robot.laserInterMeasurementPeriod = VL53L1X_INTER_MEASUREMENT_PERIOD_MS;
+    robot.maxUltrasonicDistance = MAX_ULTRASONIC_DISTANCE_CM;
     robot.initialAutonomousDelay = INITIAL_AUTONOMOUS_DELAY_MS;
     robot.pivotAngleThreshold = SEUIL_BASCULE_DIRECTION;
     robot.compassInverted = COMPASS_IS_INVERTED;
     robot.currentState = IDLE;
     robot.obstacleAvoidanceState = AVOID_IDLE;
     robot.activeCommMode = DEFAULT_COMM_MODE;
+    robot.cap = 0;
+    robot.capCibleRotation = 0.0f;
+    robot.currentSteeringBias = 0;
+    robot.lastCliffCheckTime = 0;
+    robot.lastCompassReadTime = 0;
+    robot.currentScanAngleH = 90;
+    robot.lastScanTime = 0;
+    robot.lcdText[0] = '\0';
+    percReset(robot.perc);
 }

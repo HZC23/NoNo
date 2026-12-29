@@ -25,8 +25,8 @@ Bienvenue dans la documentation technique du firmware NoNo (ESP32-S3). Ce dossie
 
 ## Fonctionnalités Principales
 
-- **Architecture non-bloquante :** Basée sur une machine à états réactive (aucun `delay()`).
-- **Modes de navigation :** Contrôle manuel, suivi de cap (GOTO) et évitement d'obstacles autonome.
+- **Architecture réactive :** Machine à états exécutée dans deux tâches FreeRTOS; quelques opérations d'initialisation et impulsions capteurs sont bloquantes.
+- **Modes :** Contrôle manuel, évitement autonome et sentinelle; certains états internes gèrent le suivi de cap pendant les manœuvres.
 - **Capteurs :** Magnétomètre (LSM303), Ultrasons (HC-SR04), Laser ToF (VL53L1X), Batterie, Bumper.
-- **Actionneurs :** Moteurs DC (propulsion différentielle), Tourelle Pan/Tilt (2 servos).
+- **Actionneurs :** Moteurs DC (propulsion différentielle), servo de direction, tourelle Pan/Tilt (2 servos), phare, buzzer et NeoPixels.
 - **Interfaces :** Écran LCD I2C, Télémétrie JSON via USB, Bluetooth Bluepad32.

@@ -58,7 +58,7 @@ Processus étape-par-étape pour intégrer un nouveau capteur ou actionneur au r
 ## Phase 3 : Hardware Abstraction Layer (hardware.h/cpp)
 
 ### Step 1 : Déclarer l'objet global
-- [ ] **Créer objet peripheral** dans [hardware.h](../hardware.h)
+- [ ] **Créer l'objet périphérique** dans [hardware.h](../../hardware.h)
 - [ ] **Déclarer extern** si librairie fournie la classe
 
 **Pour LiDAR360** :
@@ -71,7 +71,7 @@ extern SICKROS2Driver lidar360;
 
 ### Step 2 : Initialiser le hardware
 - [ ] **Créer fonction init** : `void lidar360_init()`
-- [ ] **Appeler depuis setup()** dans [NoNo.ino](../NoNo.ino)
+- [ ] **Appeler depuis setup()** dans [NoNo.ino](../../NoNo.ino)
 - [ ] **Gérer erreurs d'init** (fallback gracieux)
 
 **Pour LiDAR360** :
@@ -159,7 +159,7 @@ struct Robot {
 ```
 
 ### Step 2 : Initialiser les nouvelles valeurs
-- [ ] **Dans initializeRobotDefaults()** de [NoNo.ino](../NoNo.ino)
+- [ ] **Dans initializeRobotDefaults()** de [robot.cpp](../../robot.cpp)
 
 **Pour LiDAR360** :
 ```cpp
@@ -250,7 +250,7 @@ if (robot.lidar360_ready) {
 
 ### Step 2 : Ajouter commandes série si applicable
 - [ ] **Ajouter cases** dans `processCommand()` pour teste/contrôle
-- [ ] **Documenter commandes** dans [commands.md](commands.md)
+- [ ] **Documenter commandes** dans [commands.md](../control/commands.md)
 
 **Pour LiDAR360** :
 ```cpp
@@ -325,9 +325,9 @@ void test_lidar360() {
 ## Phase 9 : Documentation
 
 ### Step 1 : Mettre à jour docs
-- [ ] **Ajouter composant** à [hardware.md](hardware.md) tableau
+- [ ] **Ajouter composant** au tableau de [hardware.md](../technical/hardware.md)
 - [ ] **Documenter pins** dans pinout
-- [ ] **Ajouter constantes** à [config.h](../config.h) section comments
+- [ ] **Ajouter constantes** à [config.h](../../config.h) section comments
 - [ ] **Ajouter ligne** dans ARCHITECTURE.md component mapping
 
 **Pour LiDAR360** :
@@ -338,7 +338,7 @@ void test_lidar360() {
 ```
 
 ### Step 2 : Documenter commandes (si applicable)
-- [ ] **Ajouter commandes** à [commands.md](commands.md)
+- [ ] **Ajouter commandes** à [commands.md](../control/commands.md)
 - [ ] **Exemples usage**
 - [ ] **Format de telemetry**
 
@@ -359,7 +359,7 @@ void test_lidar360() {
 
 ### Conflit de pins
 **Problème** : Pin déjà utilisé par autre composant
-**Solution** : Consulter [hardware.md](hardware.md), trouver pin libre ou dessouder/reconfigurer
+**Solution** : Consulter [hardware.md](../technical/hardware.md), trouver une broche libre ou reconfigurer le câblage.
 
 ### I2C/SPI address collision
 **Problème** : Même adresse que autre périphérique I2C
@@ -423,4 +423,4 @@ my_sensor_update(robot);
 
 ---
 
-**Pour questions** : Consultez [ARCHITECTURE.md](ARCHITECTURE.md) ou demandez code review auprès de mainteneurs.
+**Pour questions** : Consultez [ARCHITECTURE.md](../technical/ARCHITECTURE.md) ou demandez une revue de code aux mainteneurs.

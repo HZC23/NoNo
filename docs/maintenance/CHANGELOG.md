@@ -1,5 +1,7 @@
 # Changelog
 
+> Historical notes below refer to earlier revisions and may name files or APIs that no longer exist. They are not a specification of the current firmware; use the [architecture guide](../technical/ARCHITECTURE.md), [serial reference](../control/commands.md), and [hardware pinout](../technical/hardware.md) for current behavior.
+
 All notable changes to this project will be documented in this file.
 
 ## [1.0.0] - 2025-12-23

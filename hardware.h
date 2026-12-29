@@ -74,10 +74,6 @@ int scanI2CBus();
 void Arret();
 bool runSelfTest(Robot& robot);
 void updateBatteryStatus(Robot& robot);
-void scanDistances(Robot& robot); // Added
-int findClearestPath(Robot& robot); // Added
-int findWidestPath(Robot& robot); // Added
-int evaluateWidestPath(const Robot& robot); // Added
 
 // Compass
 bool isNVSDataValid();
@@ -106,7 +102,9 @@ SdFat* get_sd_card();
 
 // Sensor Task
 void sensor_init();
+void updateMotorSwitch(Robot& robot);
 void sensor_update_task(Robot& robot);
+void perception_update(Robot& robot);
 
 // Headlight Control
 void headlightOn();
