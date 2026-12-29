@@ -224,6 +224,7 @@
 #define BLUETOOTH_TASK_DELAY_MS 10
 #define MUTEX_WAIT_TICKS 10
 #define APP_FAILSAFE_TIMEOUT_MS 500
+#define SERIAL_FAILSAFE_MS 2000   // arrêt si la commande M: n'est pas répétée
 
 // === XBOX CONTROLLER CONSTANTS ===
 #define GAMEPAD_NAME "Xbox Wireless Controller" // The name of your BLE Gamepad. Adjust if necessary.

@@ -136,6 +136,10 @@ void calibrateCompass(Robot& robot) {
     static bool calibrationStarted = false;
     static unsigned long lastLcdUpdateTime = 0;
 
+    static unsigned long lastCall = 0;       // calibration interrompue : repartir de zéro
+    if (millis() - lastCall > 200) calibrationStarted = false;
+    lastCall = millis();
+
     if (!robot.compassInitialized) {
         LOG_ERROR("Calibration impossible: compas non initialise!");
         setLcdText(robot, "ERREUR COMPAS");
@@ -210,7 +214,8 @@ void calibrateCompass(Robot& robot) {
             setLcdText(robot, "Calib. TROP COURT");
             trigger_rumble(100, 200, 0); // Failure feedback
         }
-        saveCompassCalibration(robot);
+        if (robot.compassCalibrated) saveCompassCalibration(robot);
+        else loadCompassCalibration(robot);   // garder l'ancienne calibration
         calibrationStarted = false;
         changeState(robot, IDLE); // Return to IDLE state
     }

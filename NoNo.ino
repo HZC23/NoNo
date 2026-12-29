@@ -8,6 +8,7 @@
 #include "battery_utils.h"
 #include "comms.h"
 #include "fonctions_motrices.h"
+#include "navigation.h"
 
 // --- Global Robot Instance Definition ---
 Robot robot;
@@ -88,6 +89,8 @@ void setup() {
     robot.activeCommMode = (savedCommMode >= 0) ? (CommunicationMode)savedCommMode : (CommunicationMode)DEFAULT_COMM_MODE;
     bool commModeFromNVS = (savedCommMode >= 0);  // Track source
     preferences.end();
+
+    nav_init();
 
     robotMutex = xSemaphoreCreateMutex();
     i2cMutex = xSemaphoreCreateMutex();
@@ -218,7 +221,10 @@ void controlTask(void* pvParameters) {
             // 2. Hard Safety override: check hardware bumper from ISR immediately
             if (bumperPressed) {
                 bumperPressed = false;
-                if (robot.currentState != EMERGENCY_EVASION && robot.currentState != IDLE &&
+                if (robot.brainEnabled && robot.currentNavMode == AUTONOMOUS_CONTROL &&
+                    robot.currentState == MOVING_FORWARD) {
+                    nav_bump(robot);          // le cerveau mémorise l'obstacle
+                } else if (robot.currentState != EMERGENCY_EVASION && robot.currentState != IDLE &&
                     robot.currentState != SENTRY_MODE && robot.currentState != CALIBRATING_COMPASS) {
                     trigger_rumble(100, 0, 255);
                     robot.stateBeforeEvasion = robot.currentState;
@@ -256,9 +262,16 @@ void controlTask(void* pvParameters) {
                 perception_update(robot);
 
                 // 7. State machine dispatch & motor control routing
+                // Sécurité : commande série non renouvelée
+                if (robot.serialDriving && millis() - robot.lastAppCommandTime > SERIAL_FAILSAFE_MS) {
+                    LOG_WARN("Failsafe serie : arret");
+                    changeState(robot, IDLE);
+                }
+
                 dispatchMode(robot);
             }
 
+            nav_odometry(robot);
             xSemaphoreGive(robotMutex);
         }
 
@@ -273,10 +286,12 @@ void uiTelemetryTask(void* pvParameters) {
     while (true) {
         // 1. Check serial input (takes robotMutex internally during parsing)
         checkSerial();
+        if (robot.mapRequested) nav_print_map(robot);
 
         // 2. Battery monitoring & LCD updates
         if (xSemaphoreTake(robotMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
             updateBatteryStatus(robot);
+            nav_save_if_changed(robot);
 
             // Check if we need to send telemetry (every 2 seconds)
             bool timeToReport = (millis() - robot.lastReportTime > robot.reportInterval);

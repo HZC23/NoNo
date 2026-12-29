@@ -1,6 +1,7 @@
 #include "comms.h"
 #include "robot.h"
 #include "logger.h"
+#include "navigation.h"
 #include "hardware.h" // For hardware objects used by xbox controller and others
 #include "battery_utils.h"
 #include <ArduinoJson.h>
@@ -86,6 +87,8 @@ void processCommand(const char* command) {
                     changeState(robot, IDLE); 
                 } else { 
                     changeState(robot, MANUAL_COMMAND_MODE); 
+                    robot.serialDriving = true;
+                    robot.lastAppCommandTime = millis();
                 }
             }
         } 
@@ -95,7 +98,8 @@ void processCommand(const char* command) {
                 if (strcasecmp(value_str, "AVOID") == 0) {
                     robot.currentNavMode = AUTONOMOUS_CONTROL;
                     if (robot.targetSpeed == 0) robot.targetSpeed = robot.speedAvg;
-                    changeState(robot, SMART_AVOIDANCE);
+                    nav_reset();
+                    changeState(robot, robot.brainEnabled ? MOVING_FORWARD : SMART_AVOIDANCE);
                 } else if (strcasecmp(value_str, "SENTRY") == 0) {
                     robot.currentNavMode = MANUAL_CONTROL;
                     changeState(robot, SENTRY_MODE);
@@ -105,6 +109,14 @@ void processCommand(const char* command) {
                 }
             }
         } 
+        else if (strcasecmp(token, "map") == 0) {
+            robot.mapRequested = true;
+        }
+        else if (strcasecmp(token, "brain") == 0) {
+            robot.brainEnabled = (value == 1);
+            nav_reset();
+            LOG_INFO("Cerveau : %d", robot.brainEnabled);
+        }
         else if (strcasecmp(token, "lcd_log") == 0) {
             // LCD logging toggle: lcd_log:0|1
             robot.lcdLogsEnabled = (value == 1);
@@ -535,7 +547,8 @@ void XboxControllerBluepad::processControllers() {
             }
 
             if (WAS_DPAD_PRESSED(DPAD_RIGHT)) {
-                displayRandomJoke(*robot_ptr);
+                // lecture SD lente : jamais en roulant
+                if (robot_ptr->currentState == IDLE) displayRandomJoke(*robot_ptr);
             }
 
             if (WAS_DPAD_PRESSED(DPAD_UP)) {

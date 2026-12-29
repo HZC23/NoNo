@@ -1,6 +1,7 @@
 #include "hardware.h"
 #include "robot.h"
 #include "logger.h"
+#include "navigation.h"
 
 // --- Helper for Turret Pitch Stabilization ---
 void stabilizeTurretTilt(Robot& robot) {
@@ -33,6 +34,11 @@ void updateTurret(Robot& robot) {
         // Pan logic depends on the robot's state
         switch (robot.currentState) {
             case MOVING_FORWARD:
+                if (robot.brainEnabled && robot.currentNavMode == AUTONOMOUS_CONTROL) {
+                    robot.turretPanAngle = nav_gaze_pan();   // le cerveau choisit où regarder
+                    break;
+                }
+                // sinon : balayage normal ci-dessous
             case FOLLOW_HEADING:
             case MAINTAIN_HEADING: {
                 // Balayage par paliers : devant une fois sur deux, assez long pour mesurer

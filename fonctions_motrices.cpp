@@ -2,6 +2,7 @@
 #include "robot.h"
 #include "logger.h"
 #include "comms.h"
+#include "navigation.h"
 #include <cmath>
 
 // Forward declaration
@@ -57,6 +58,8 @@ void changeState(Robot& robot, RobotState newState, ObstacleAvoidanceState avoid
     tourelle.write(robot.servoNeutralTurret, robot.servoNeutralTurret);
   }
   
+  if (newState != MANUAL_COMMAND_MODE) robot.serialDriving = false;
+  if (newState != MOVING_FORWARD) Servodirection.write(robot.servoNeutralDir);
   robot.currentState = newState;
   robot.actionStarted = false;
   robot.lastActionTime = millis();
@@ -116,6 +119,10 @@ static void stopAndSearch(Robot& robot) {
 }
 
 void handleMovingForwardState(Robot& robot, int& targetA, int& targetB) {
+    if (robot.brainEnabled) {
+        nav_run(robot, targetA, targetB);
+        return;
+    }
     int front, left, right;
     if (mustStop(robot, front, left, right)) {
         LOG_INFO("AUTO: obstacle (devant=%d g=%d d=%d)", front, left, right);
@@ -626,6 +633,7 @@ static void handleModeAutonomous(Robot& robot) {
         robot.currentState != EMERGENCY_EVASION &&
         robot.currentState != STUCK &&
         robot.currentState != SMART_AVOIDANCE &&
+        (!robot.brainEnabled || nav_is_driving()) &&
         millis() - robot.lastCliffCheckTime > CLIFF_CHECK_INTERVAL_MS)
     {
         robot.lastCliffCheckTime      = millis();
@@ -638,7 +646,7 @@ static void handleModeAutonomous(Robot& robot) {
 
     // ----- Stuck detection (only while driving forward) -----
     if (robot.currentState == MOVING_FORWARD || robot.currentState == FOLLOW_HEADING || robot.currentState == MAINTAIN_HEADING) {
-        if (!robot.isStuckConfirmed && detectStuck(robot)) {
+        if (!robot.brainEnabled && !robot.isStuckConfirmed && detectStuck(robot)) {
             robot.isStuckConfirmed = true;
             changeState(robot, STUCK);
             return;
@@ -689,6 +697,7 @@ static void handleModeAutonomous(Robot& robot) {
         case CLIFF_DETECTED:
             if (!robot.actionStarted) {
                 LOG_WARN("AUTO: Cliff! Reversing.");
+                nav_hazard(20);
                 robot.lastActionTime = millis();
                 robot.actionStarted  = true;
             }
@@ -911,6 +920,7 @@ void toggleAutonomousMode(Robot& robot) {
         robot.actionStarted = false;
 
         percReset(robot.perc);
+        nav_reset();
 
         // Purge manual consigns
         robot.manualTargetVelocity     = 0;

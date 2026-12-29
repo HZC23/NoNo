@@ -268,6 +268,10 @@ struct Robot {
     uint32_t lastBlockedMs = 0;
     bool     alternateLeft = true;
 
+    bool     brainEnabled = true;   // false : ancien évitement réactif (commande BRAIN:0)
+    bool     mapRequested = false;
+    bool     serialDriving = false;
+
     // Turret
     int turretPanAngle = 90;
     int turretTiltAngle = 90;

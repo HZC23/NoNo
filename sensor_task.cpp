@@ -1,6 +1,7 @@
 #include "hardware.h"
 #include "robot.h"
 #include "logger.h"
+#include "navigation.h"
 
 // Initialize sensor pins and interrupts
 void sensor_init() {
@@ -51,6 +52,7 @@ void sensor_update_task(Robot& robot) {
     if (duration > 0 && duration < ULTRASONIC_PULSE_TIMEOUT_US) {
       robot.dusm = duration / ULTRASONIC_DURATION_TO_CM_DIVISOR;
       percAddUltrasonic(robot.perc, robot.dusm, millis());
+      nav_sense_sonar(robot.dusm);
     } else {
       robot.dusm = ULTRASONIC_ERROR_VALUE;
     }
@@ -123,7 +125,10 @@ void perception_update(Robot& robot) {
   if ((int32_t)(now - stableFrom) >= 0) {
     robot.settledCm = cm;
     robot.settledSampleMs = now;
-    if (robot.currentState != CHECKING_GROUND) percAddLaser(robot.perc, robot.turretPanAngle, cm, now);
+    if (robot.currentState != CHECKING_GROUND) {
+      percAddLaser(robot.perc, robot.turretPanAngle, cm, now);
+      nav_sense_laser(robot, cm);
+    }
   }
   int ahead = percSector(robot.perc, 80, 100, now);
   robot.obstacleDetectedByLaser = (ahead != PERC_UNKNOWN && ahead <= PERC_STOP_CM);
