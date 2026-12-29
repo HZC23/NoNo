@@ -6,6 +6,7 @@
 #include "logger.h" // Include the new logger
 #include <EEPROM.h>
 #include <SPI.h>
+#include <driver/gpio.h>
 
 
 // --- HARDWARE OBJECTS DEFINITIONS ---
@@ -74,9 +75,20 @@ void Tourelle::attach() {
     LOG_DEBUG("Tourelle servos attached (H pin %d -> ch %d, V pin %d -> ch %d)", servoH_pin, chH, servoV_pin, chV);
 }
 
+// ESP32Servo (mode MCPWM) ne deconnecte pas la broche au detach() : elle continue
+// alors de recevoir le signal du prochain servo attache sur le meme canal.
+static void releaseServoPin(int pin) {
+    gpio_reset_pin((gpio_num_t)pin);
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+}
+
 void Tourelle::detach() {
+    if (!attached) return;
     servoH.detach();
     servoV.detach();
+    releaseServoPin(servoH_pin);
+    releaseServoPin(servoV_pin);
     attached = false;
     LOG_DEBUG("Tourelle servos detached");
 }
@@ -130,35 +142,28 @@ bool runSelfTest(Robot& robot) {
     Servodirection.write(robot.servoNeutralDir);
     delay(300);
 
-    // Turret Servos (test ONE servo at a time to isolate ESP32Servo/timer vs wiring)
+    // Turret Servos : les deux attaches (canaux distincts), on n'en bouge qu'un a la fois
     LOG_INFO(" - Turret Servos (one at a time)...");
-    {
-        Servo testServo;
-        testServo.setPeriodHertz(50);
-        int ch = testServo.attach(PINTOURELLE_H, 500, 2400);
-        LOG_INFO("   * Pan ONLY (H, pin %d -> ch %d): 45 -> 135 -> %d", PINTOURELLE_H, ch, robot.servoNeutralTurret);
-        testServo.write(45);
-        delay(500);
-        testServo.write(135);
-        delay(500);
-        testServo.write(robot.servoNeutralTurret);
-        delay(400);
-        testServo.detach();
-    }
-    delay(200);
-    {
-        Servo testServo;
-        testServo.setPeriodHertz(50);
-        int ch = testServo.attach(PINTOURELLE_V, 500, 2400);
-        LOG_INFO("   * Tilt ONLY (V, pin %d -> ch %d): 45 -> 135 -> %d", PINTOURELLE_V, ch, robot.servoNeutralTurret);
-        testServo.write(45);
-        delay(500);
-        testServo.write(135);
-        delay(500);
-        testServo.write(robot.servoNeutralTurret);
-        delay(400);
-        testServo.detach();
-    }
+    tourelle.attach();
+    tourelle.write(robot.servoNeutralTurret, 90);
+    delay(400);
+
+    LOG_INFO("   * Pan ONLY (gauche-droite, pin %d)", PINTOURELLE_H);
+    tourelle.write(45, 90);
+    delay(500);
+    tourelle.write(135, 90);
+    delay(500);
+    tourelle.write(robot.servoNeutralTurret, 90);
+    delay(500);
+
+    LOG_INFO("   * Tilt ONLY (haut-bas, pin %d)", PINTOURELLE_V);
+    tourelle.write(robot.servoNeutralTurret, 70);   // 70-110 : butees utilisees par la stabilisation
+    delay(400);
+    tourelle.write(robot.servoNeutralTurret, 110);
+    delay(400);
+    tourelle.write(robot.servoNeutralTurret, 90);
+    delay(400);
+    tourelle.detach();
 
     // 3. Test Motors (Very brief pulse)
     LOG_INFO("3. Testing Motors...");
@@ -187,13 +192,18 @@ bool runSelfTest(Robot& robot) {
         }
     }
     
-    // Ultrasonic: trigger a ping and wait up to 70ms for echo
-    sensor_update_task(robot);
-    delay(70);
-    sensor_update_task(robot);
+    // Ultrasonic: jusqu'a 5 pings (le premier echo est parfois perdu)
+    for (int i = 0; i < 5 && robot.dusm <= 0; i++) {
+        sensor_update_task(robot);
+        delay(70);
+        sensor_update_task(robot);
+    }
     LOG_INFO(" - Ultrasonic check: %d cm", robot.dusm);
     if (robot.dusm <= 0) {
         LOG_ERROR("Ultrasonic test FAILED: distance %d cm invalid", robot.dusm);
+        if (robot.dusm == 0) {
+            LOG_ERROR("Aucune impulsion recue : verifier alim 5V, TRIG=GPIO%d, ECHO=GPIO%d", TRIGGER, ECHO);
+        }
         all_ok = false;
     }
 

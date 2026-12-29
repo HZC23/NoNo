@@ -9,6 +9,7 @@
 #include "comms.h"
 #include "fonctions_motrices.h"
 #include "navigation.h"
+#include "config_store.h"
 
 // --- Global Robot Instance Definition ---
 Robot robot;
@@ -19,6 +20,7 @@ void uiTelemetryTask(void* pvParameters);
 
 // --- SETUP ---
 void setup() {
+    Serial.setRxBufferSize(4096); // un bloc cfg: colle d'un coup depasse les 256 octets par defaut
     Serial.begin(SERIAL_BAUD_RATE);
     logger_init(DEBUG_MODE ? LOG_LEVEL_DEBUG : LOG_LEVEL_INFO); // Initialize logger based on DEBUG_MODE
     LOG_INFO("--- NONO BOOTING ---");
@@ -241,8 +243,10 @@ void controlTask(void* pvParameters) {
                 Arret();
                 robot.currentPwmA = 0;
                 robot.currentPwmB = 0;
-                // Skip all normal movements and sensor updates to remain safely stopped
-            } else {
+            }
+
+            // L'interrupteur moteurs ne doit PAS couper les capteurs (ultrason, laser, compas)
+            if (!robot.batteryIsCritical) {
                 // 4. Update non-blocking sensors (ultrasonic)
                 sensor_update_task(robot);
 
@@ -262,13 +266,15 @@ void controlTask(void* pvParameters) {
                 perception_update(robot);
 
                 // 7. State machine dispatch & motor control routing
-                // Sécurité : commande série non renouvelée
-                if (robot.serialDriving && millis() - robot.lastAppCommandTime > SERIAL_FAILSAFE_MS) {
-                    LOG_WARN("Failsafe serie : arret");
-                    changeState(robot, IDLE);
-                }
+                if (robot.motorPowerOn) {
+                    // Sécurité : commande série non renouvelée
+                    if (robot.serialDriving && millis() - robot.lastAppCommandTime > SERIAL_FAILSAFE_MS) {
+                        LOG_WARN("Failsafe serie : arret");
+                        changeState(robot, IDLE);
+                    }
 
-                dispatchMode(robot);
+                    dispatchMode(robot);
+                }
             }
 
             nav_odometry(robot);
@@ -319,7 +325,7 @@ void uiTelemetryTask(void* pvParameters) {
             xSemaphoreGive(robotMutex);
 
             // 3. Print Telemetry (executed outside robotMutex to avoid blocking high-priority tasks)
-            if (timeToReport) {
+            if (timeToReport && !configBlockOpen()) {
                 sendTelemetry(tData);
             }
         }

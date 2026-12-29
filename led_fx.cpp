@@ -156,6 +156,55 @@ void update_led_activity(const Robot& robot) {
     }
 }
 
+// --- Diagnostic par port serie (led:test, led:R,G,B, led:auto) ---
+
+enum LedOverride { LED_AUTO, LED_FIXED, LED_TEST };
+static LedOverride ledOverride = LED_AUTO;
+static uint32_t ledTestStart = 0;
+static int ledTestStep = -1;
+static uint32_t ledFixedColor = 0;
+
+void led_fx_command(const char* arg) {
+    int r, g, b;
+    if (arg != nullptr && strcasecmp(arg, "test") == 0) {
+        ledOverride = LED_TEST;
+        ledTestStart = millis();
+        ledTestStep = -1;
+        LOG_INFO("LED test : broche GPIO%d, %d LED, rouge/vert/bleu une par une", NEOPIXEL_PIN, NEOPIXEL_COUNT);
+    } else if (arg != nullptr && sscanf(arg, "%d,%d,%d", &r, &g, &b) == 3) {
+        ledOverride = LED_FIXED;
+        ledFixedColor = pixels.Color(constrain(r, 0, 255), constrain(g, 0, 255), constrain(b, 0, 255));
+        LOG_INFO("LED : couleur fixe %d,%d,%d (led:auto pour revenir)", r, g, b);
+    } else if (arg != nullptr && strcasecmp(arg, "auto") == 0) {
+        ledOverride = LED_AUTO;
+        LOG_INFO("LED : mode automatique");
+    } else {
+        LOG_WARN("Syntaxe : led:test, led:R,G,B ou led:auto");
+    }
+}
+
+static void led_fx_draw_override() {
+    pixels.clear();
+    if (ledOverride == LED_FIXED) {
+        for (int i = 0; i < NEOPIXEL_COUNT; i++) pixels.setPixelColor(i, ledFixedColor);
+    } else {
+        static const char* const names[] = {"ROUGE", "VERT", "BLEU"};
+        const uint32_t colors[] = {COLOR_RED, COLOR_GREEN, COLOR_BLUE};
+        int step = (millis() - ledTestStart) / 700;
+        if (step >= NEOPIXEL_COUNT * 3) {
+            ledOverride = LED_AUTO;
+            LOG_INFO("LED test termine");
+        } else {
+            if (step != ledTestStep) {
+                ledTestStep = step;
+                LOG_INFO("LED %d/%d : %s", step / 3 + 1, NEOPIXEL_COUNT, names[step % 3]);
+            }
+            pixels.setPixelColor(step / 3, colors[step % 3]);
+        }
+    }
+    pixels.show();
+}
+
 // --- Main Update Function ---
 
 void led_fx_update(const Robot& robot) {
@@ -166,6 +215,11 @@ void led_fx_update(const Robot& robot) {
         return;
     }
     last_update = millis();
+
+    if (ledOverride != LED_AUTO) {
+        led_fx_draw_override();
+        return;
+    }
 
     // 1. Check for High-Priority Global Events (Full LED Combinations)
     

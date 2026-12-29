@@ -93,10 +93,13 @@ void led_fx_startup_test();
 void led_fx_update(const Robot& robot);
 void led_fx_set_all(uint8_t r, uint8_t g, uint8_t b);
 void led_fx_off();
+void led_fx_command(const char* arg); // "test", "auto" ou "R,G,B"
 
 // SD Utils
 bool setupSDCard();
-void getRandomJokeFromSD(Robot& robot, const char* filename, char* buffer, size_t bufferSize);
+// Tire au hasard une ligne acceptee par fits() ; false si aucune
+bool getRandomJokeFromSD(Robot& robot, const char* filename, char* buffer, size_t bufferSize,
+                         bool (*fits)(const char*));
 bool loadConfig(Robot& robot);
 SdFat* get_sd_card();
 

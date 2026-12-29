@@ -4,6 +4,8 @@
 #include "navigation.h"
 #include "hardware.h" // For hardware objects used by xbox controller and others
 #include "battery_utils.h"
+#include "config_store.h"
+#include "lcd_text.h"
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <cstring>  // For strcasecmp, strncpy, strcmp, strchr
@@ -38,16 +40,26 @@ void trigger_rumble(uint8_t duration, uint8_t weak_magnitude, uint8_t strong_mag
 void checkSerial() {
     static char cmdBuffer[CMD_BUFFER_SIZE];
     static uint8_t cmdIndex = 0;
+    static bool truncated = false;
+
+    configSerialTick();
     while (Serial.available() > 0) {
         char incomingChar = Serial.read();
         if (incomingChar == '\n' || incomingChar == '\r') {
             if (cmdIndex > 0) {
                 cmdBuffer[cmdIndex] = '\0';
-                processCommand(cmdBuffer);  // Pass char array directly, no String
+                if (!configHandleSerialLine(cmdBuffer, truncated)) {
+                    processCommand(cmdBuffer);  // Pass char array directly, no String
+                }
                 cmdIndex = 0;
             }
+            truncated = false;
+        } else if (incomingChar == '\b' || incomingChar == 127) {
+            if (cmdIndex > 0) cmdIndex--;       // correction au clavier
         } else if (cmdIndex < CMD_BUFFER_SIZE - 1) {
             cmdBuffer[cmdIndex++] = incomingChar;
+        } else {
+            truncated = true;
         }
     }
 }
@@ -111,6 +123,9 @@ void processCommand(const char* command) {
         } 
         else if (strcasecmp(token, "map") == 0) {
             robot.mapRequested = true;
+        }
+        else if (strcasecmp(token, "led") == 0) {
+            led_fx_command(value_str);
         }
         else if (strcasecmp(token, "brain") == 0) {
             robot.brainEnabled = (value == 1);
@@ -251,12 +266,14 @@ void setLcdText(Robot& robot, const char* text, bool isContinuation) {
         return;
     }
 
-    if (!isContinuation && strcmp(text, robot.lcdText) == 0) {
+    char normalized[sizeof(robot.lcdText)];
+    lcdNormalize(text, normalized, sizeof(normalized)); // 1 octet = 1 colonne, accents compris
+
+    if (!isContinuation && strcmp(normalized, robot.lcdText) == 0) {
         return;
     }
     
-    strncpy(robot.lcdText, text, sizeof(robot.lcdText) - 1);
-    robot.lcdText[sizeof(robot.lcdText) - 1] = '\0';
+    strcpy(robot.lcdText, normalized);
 
     robot.currentPage = 0;
     robot.customMessageSetTime = millis();
@@ -272,13 +289,7 @@ void setLcdText(Robot& robot, const char* text, bool isContinuation) {
     formatLcdTwoLines(robot.lcdText, line1, line2, LCD_LINE_LENGTH);
 
     if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-        lcd->clear();
-        lcd->setCursor(0, 0);
-        lcd->print(line1);
-        if (line2[0] != '\0') {
-            lcd->setCursor(0, 1);
-            lcd->print(line2);
-        }
+        lcdRender(*lcd, line1, line2);
         xSemaphoreGive(i2cMutex);
     }
 }
@@ -306,26 +317,14 @@ void handleLcdAnimations(Robot& robot) {
     }
 
     if (lcdAvailable && xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-        char pageBuffer[17]; // 16 chars + NUL
-
-        // Line 1
+        char page1[LCD_LINE_LENGTH + 1] = "";
+        char page2[LCD_LINE_LENGTH + 1] = "";
         size_t remaining = textLen - offset;
-        size_t line1Len  = (remaining > 16) ? 16 : remaining;
-        strncpy(pageBuffer, robot.lcdText + offset, line1Len);
-        pageBuffer[line1Len] = '\0';
-        lcd->clear();
-        lcd->setCursor(0, 0);
-        lcd->print(pageBuffer);
-
-        // Line 2 (if text is long enough)
-        if (remaining > 16) {
-            remaining -= 16;
-            size_t line2Len = (remaining > 16) ? 16 : remaining;
-            strncpy(pageBuffer, robot.lcdText + offset + 16, line2Len);
-            pageBuffer[line2Len] = '\0';
-            lcd->setCursor(0, 1);
-            lcd->print(pageBuffer);
+        strncpy(page1, robot.lcdText + offset, LCD_LINE_LENGTH);
+        if (remaining > LCD_LINE_LENGTH) {
+            strncpy(page2, robot.lcdText + offset + LCD_LINE_LENGTH, LCD_LINE_LENGTH);
         }
+        lcdRender(*lcd, page1, page2);
         xSemaphoreGive(i2cMutex);
     }
 
@@ -334,22 +333,27 @@ void handleLcdAnimations(Robot& robot) {
 
 
 
-void displayRandomJoke(Robot& robot) {
-    char jokeBuffer[MAX_LCD_TEXT_LENGTH + 1];
+// Une blague est retenue seulement si elle tient entiere sur 2 x 16 caracteres
+static bool jokeFits(const char* raw) {
+    char text[128];
     char line1[LCD_LINE_LENGTH + 1];
     char line2[LCD_LINE_LENGTH + 1];
+    lcdNormalize(raw, text, sizeof(text));
+    return formatLcdTwoLines(text, line1, line2, LCD_LINE_LENGTH);
+}
 
-    // Pick a joke that fits completely on the 2x16 LCD; ignore jokes that overflow
-    const int MAX_JOKE_ATTEMPTS = 25;
-    for (int attempt = 0; attempt < MAX_JOKE_ATTEMPTS; attempt++) {
-        getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer));
-        if (jokeBuffer[0] != '\0' && formatLcdTwoLines(jokeBuffer, line1, line2, LCD_LINE_LENGTH)) {
-            setLcdText(robot, jokeBuffer, false);
-            robot.lastJokeDisplayTime = millis();
-            return;
-        }
+void displayRandomJoke(Robot& robot) {
+    static uint32_t retryAt = 0;    // pause apres un echec (fichier ou carte absente)
+    if (retryAt != 0 && (int32_t)(millis() - retryAt) < 0) return;
+    retryAt = 0;
+
+    char jokeBuffer[128];
+    if (getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer), jokeFits)) {
+        setLcdText(robot, jokeBuffer, false);
+    } else {
+        LOG_WARN("Aucune blague affichable, nouvel essai dans 60 s");
+        retryAt = millis() + 60000;
     }
-    LOG_DEBUG("No joke fitting 2x16 LCD found after %d attempts.", MAX_JOKE_ATTEMPTS);
     robot.lastJokeDisplayTime = millis();
 }
 

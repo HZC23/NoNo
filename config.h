@@ -162,7 +162,7 @@
 
 #define LCD_LINE_LENGTH 16
 #define JSON_DOC_SIZE 200
-#define CMD_BUFFER_SIZE 64
+#define CMD_BUFFER_SIZE 160 // assez pour une ligne de config.txt avec son commentaire
 #define MAX_LCD_TEXT_LENGTH 256
 #define SCROLL_DELAY_MS     2500 // The display time of each page (in ms)
 #define LCD_IDLE_TIMEOUT_MS 10000 // 5 seconds of inactivity before jokes start
