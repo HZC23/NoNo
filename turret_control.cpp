@@ -5,6 +5,10 @@
 
 // --- Helper for Turret Pitch Stabilization ---
 void stabilizeTurretTilt(Robot& robot) {
+    if (!TURRET_STABILIZE) {
+        robot.turretTiltAngle = robot.servoNeutralTurret;
+        return;
+    }
     // Use robot.currentPitch already updated in controlTask to avoid redundant I2C reads
     int targetTilt = 90 - (int)(robot.currentPitch * 0.8);
     robot.turretTiltAngle = constrain(targetTilt, 70, 110); // Physical limits of the servo

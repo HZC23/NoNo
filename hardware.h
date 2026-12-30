@@ -5,7 +5,7 @@
 #include <Wire.h>
 #include <SPI.h>
 #include <SdFat.h>
-#include <FS_MX1508.h>
+#include "motor_driver.h"
 #include <Esp32Servo.h>
 #include <LSM303.h>
 #include <VL53L1X.h>
@@ -54,8 +54,8 @@ void IRAM_ATTR onEcho();
 
 
 // --- HARDWARE OBJECTS (EXTERN) ---
-extern MX1508 motorA;
-extern MX1508 motorB;
+extern Tb6612Motor motorA;
+extern Tb6612Motor motorB;
 extern Servo Servodirection;
 extern Tourelle tourelle;
 extern LSM303 *compass;

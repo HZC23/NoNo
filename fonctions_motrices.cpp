@@ -847,6 +847,14 @@ static void handleModeManual(Robot& robot) {
     if (abs(finalA) < MIN_SPEED_TO_MOVE && targetA == 0) finalA = 0;
     if (abs(finalB) < MIN_SPEED_TO_MOVE && targetB == 0) finalB = 0;
 
+    // Diagnostic : ce que chaque moteur recoit reellement
+    static uint32_t lastMotorLog = 0;
+    if ((finalA != 0 || finalB != 0) && millis() - lastMotorLog > 500) {
+        lastMotorLog = millis();
+        LOG_INFO("MOTEURS: A=%d B=%d (calibration B %.2f, pivot %d)", finalA, finalB,
+                 robot.motorBCalibration, robot.manualTargetTurn);
+    }
+
     if (finalA == 0) motorA.motorStop();
     else motorA.motorGo(constrain(finalA, -PWM_MAX, PWM_MAX));
     if (finalB == 0) motorB.motorStop();

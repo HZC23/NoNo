@@ -11,9 +11,8 @@
 
 
 // --- HARDWARE OBJECTS DEFINITIONS ---
-// Use FAST_DECAY so idle/0 PWM keeps both H-bridge inputs LOW (0) instead of HIGH (255)
-MX1508 motorA(AIN1, AIN2, FAST_DECAY);
-MX1508 motorB(BIN1, BIN2, FAST_DECAY);
+Tb6612Motor motorA(AIN1, AIN2, PWMA);
+Tb6612Motor motorB(BIN1, BIN2, PWMB);
 Servo Servodirection;
 Tourelle tourelle(PINTOURELLE_H, PINTOURELLE_V);
 LSM303 *compass;
@@ -96,7 +95,8 @@ void Tourelle::detach() {
 
 void Tourelle::write(int angleH, int angleV) {
     servoH.write(angleH);
-    servoV.write(angleV);
+    // Partout dans le code, un angle plus grand que 90 regarde vers le bas
+    servoV.write(TURRET_TILT_INVERTED ? 180 - angleV : angleV);
 }
 
 int Tourelle::getAngleHorizontal() {

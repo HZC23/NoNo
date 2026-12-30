@@ -20,6 +20,7 @@ void uiTelemetryTask(void* pvParameters);
 
 // --- SETUP ---
 void setup() {
+    motorsInit();   // en premier : moteurs a l'arret des le demarrage
     Serial.setRxBufferSize(4096); // un bloc cfg: colle d'un coup depasse les 256 octets par defaut
     Serial.begin(SERIAL_BAUD_RATE);
     logger_init(DEBUG_MODE ? LOG_LEVEL_DEBUG : LOG_LEVEL_INFO); // Initialize logger based on DEBUG_MODE

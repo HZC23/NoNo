@@ -5,7 +5,6 @@
 #include "fonctions_motrices.h"
 
 // Forward declarations to solve circular dependency
-class MX1508;
 class Tourelle;
 struct Robot;
 
