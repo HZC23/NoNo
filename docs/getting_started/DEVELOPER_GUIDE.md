@@ -1,43 +1,33 @@
-# Guide de développement NoNo
+# Guide de développement
 
-Ce guide décrit le firmware présent dans le dépôt. Les tâches FreeRTOS ont remplacé l'ancienne boucle monolithique décrite dans certaines notes historiques.
+## Où intervenir
 
-## Démarrage et tâches
-
-`setup()` dans [`NoNo.ino`](../../NoNo.ino) initialise les périphériques, charge la configuration de la carte SD, puis crée deux tâches :
-
-| Tâche | Cœur | Période visée | Responsabilités principales |
-|---|---:|---:|---|
-| `controlTask` | 1 | 10 ms (100 Hz) | Entrées manette, bumper, sécurité, capteurs, tourelle, machine à états et commande moteurs |
-| `uiTelemetryTask` | 0 | 100 ms (10 Hz) | Entrée série, état batterie, LCD, LEDs et émission de télémétrie |
-
-La période visée n'est pas une garantie de temps réel : les appels aux périphériques, les mutex et les opérations de communication peuvent ajouter du retard. `loop()` ne pilote pas le robot; il dort avec `vTaskDelay()` pendant que les tâches tournent.
-
-## Où modifier le comportement
-
-| Besoin | Fichier |
+| Objectif | Fichiers principaux |
 |---|---|
-| Broches, seuils et valeurs par défaut | [`config.h`](../../config.h) |
-| États et structures du robot | [`robot.h`](../../robot.h) |
-| Navigation, modes et évitement | [`fonctions_motrices.cpp`](../../fonctions_motrices.cpp) |
-| Moteurs, servos, capteurs et interruption bumper | [`hardware.cpp`](../../hardware.cpp) |
-| Commandes série, manette, LCD et télémétrie | [`comms.cpp`](../../comms.cpp) |
-| Lecture ultrasonique | [`sensor_task.cpp`](../../sensor_task.cpp) |
-| Boussole | [`compass.cpp`](../../compass.cpp) |
-| Batterie | [`battery_utils.cpp`](../../battery_utils.cpp) |
-| Carte SD et configuration | [`sd_utils.cpp`](../../sd_utils.cpp) |
-| Animations NeoPixel | [`led_fx.cpp`](../../led_fx.cpp) |
+| Ajouter une valeur compilée ou une affectation manette | [`config.h`](../../config.h), puis les consommateurs concernés. |
+| Ajouter un paramètre éditable par `cfg:` | [`robot.h`](../../robot.h) pour le champ, [`robot.cpp`](../../robot.cpp) pour sa valeur initiale, puis la table `PARAMS` dans [`config_store.cpp`](../../config_store.cpp) avec type, plage et éventuelle note de redémarrage. |
+| Modifier les commandes série ou contrôleur | [`comms.cpp`](../../comms.cpp); l'édition de `/config.txt` est dans `config_store.cpp`. |
+| Modifier perception ou capteurs | [`sensor_task.cpp`](../../sensor_task.cpp), [`perception.cpp`](../../perception.cpp), [`hardware.cpp`](../../hardware.cpp). |
+| Modifier missions, carte ou odométrie estimée | [`navigation.cpp`](../../navigation.cpp), [`brain.cpp`](../../brain.cpp), [`brain.h`](../../brain.h), [`accel_odo.cpp`](../../accel_odo.cpp). |
+| Modifier les mouvements de l'ancienne logique réactive / sentinelle | [`fonctions_motrices.cpp`](../../fonctions_motrices.cpp). |
+| Modifier LCD ou LEDs | [`lcd_text.cpp`](../../lcd_text.cpp), [`comms.cpp`](../../comms.cpp), [`led_fx.cpp`](../../led_fx.cpp). |
 
-## Synchronisation
+Le [document d'architecture](../technical/ARCHITECTURE.md) décrit les flux entre ces modules; le [pinout](../technical/hardware.md) est la référence pour les broches.
 
-Les deux tâches partagent l'état `robot`, protégé principalement par `robotMutex`. Les accès au bus I2C sont coordonnés par `i2cMutex`. Gardez les sections protégées courtes et respectez les conventions déjà utilisées par chaque fonction; plusieurs fonctions de communication prennent elles-mêmes `robotMutex`.
+## Ordre d'exécution et synchronisation
 
-L'interruption du bumper signale l'événement au moyen de `bumperPressed`; le traitement et la manœuvre d'évitement sont effectués dans `controlTask`, pas dans l'ISR.
+`controlTask` s'exécute sur le cœur 1 toutes les 10 ms en période demandée; `uiTelemetryTask` tourne sur le cœur 0 avec une période de 100 ms. L'état global `robot` est partagé. Respecter les mutex existants : `robotMutex` pour l'état, `i2cMutex` pour le bus I2C. `processCommand()` prend déjà `robotMutex`; ne pas l'appeler depuis un contexte qui le détient déjà.
 
-## Références
+Les gestionnaires d'interruption doivent rester courts. L'ISR du bumper pose un indicateur; la logique de navigation et de moteurs est exécutée par `controlTask`. Le sonar déclenche son écho par ISR et consomme la mesure dans la tâche de contrôle.
 
-- [Architecture détaillée](../technical/ARCHITECTURE.md)
-- [Brochage matériel](../technical/hardware.md)
-- [Commandes série](../control/commands.md)
-- [Guide manette](../control/controller_guide.md)
-- [Compilation PlatformIO](../../../README.md#build-and-upload)
+## Navigation et capteurs
+
+`perception.cpp` expose des distances récentes par secteur; `navigation.cpp` envoie au cerveau les mesures et les états de mission. `brain.cpp` est du C++ sans dépendance Arduino, ce qui facilite des tests unitaires hors carte si un environnement de test est ajouté. La position reste estimée à partir des PWM et de la boussole/accéléromètre : il n'y a pas d'encodeur de roue dans le brochage.
+
+Le mode avancé est activé par `CERVEAU=1`. Garder `CERVEAU=0` permet de sélectionner le chemin réactif historique. Après un changement de navigation, valider au minimum l'arrêt, l'évitement, le retour maison et les cas de perte de capteur sur robot immobilisé.
+
+## Configuration et vérification
+
+Le paramètre doit figurer dans `PARAMS` pour que `cfg:list`, `cfg:KEY` et les écritures série le reconnaissent. Cette table applique les bornes, les champs concernés et les paramètres nécessitant un redémarrage. Une entrée présente uniquement dans `config.txt` sera signalée inconnue et ignorée.
+
+Compiler avec `pio run -e freenove_esp32_s3_lite`. Pour les vérifications fonctionnelles, suivre la [checklist matérielle](../../../tests_checklist.md) et noter les résultats réels; ne pas présenter une compilation comme une validation sur le robot.

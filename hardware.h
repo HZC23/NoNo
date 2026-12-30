@@ -72,6 +72,8 @@ extern SdFat sd;
 void clearI2CBus();
 int scanI2CBus();
 void Arret();
+void buzzerBeep(uint32_t freqHz, uint32_t durationMs);   // sans canal PWM : voir hardware.cpp
+void buzzerOff();
 bool runSelfTest(Robot& robot);
 void updateBatteryStatus(Robot& robot);
 

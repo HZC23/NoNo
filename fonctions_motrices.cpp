@@ -462,15 +462,15 @@ void handleSentryModeState(Robot& robot) {
                 static bool alarmToneActive = false;
                 bool shouldBeep = (millis() % 400 < 150);
                 if (shouldBeep && !alarmToneActive) {
-                    tone(BUZZER_PIN, 2000, 150);
+                    buzzerBeep(2000, 150);
                     alarmToneActive = true;
                 } else if (!shouldBeep && alarmToneActive) {
-                    noTone(BUZZER_PIN);
+                    buzzerOff();
                     alarmToneActive = false;
                 }
             } else {
                 LOG_INFO("SENTRY: Alarm duration finished, returning to SENTRY_IDLE.");
-                noTone(BUZZER_PIN);
+                buzzerOff();
                 led_fx_off();
                 robot.sentryState = SENTRY_IDLE;
             }

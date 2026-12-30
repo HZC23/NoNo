@@ -1,26 +1,43 @@
-# Guide de la manette Xbox
+# Manette Xbox / Bluepad32
 
-Le firmware utilise Bluepad32 sur l'ESP32-S3. Pour activer cette interface, envoyez `SM:XBOX` sur le port série puis redémarrez le robot. `SM:SERIAL` sélectionne le mode série au prochain redémarrage. Ces commandes enregistrent le choix en NVS; voir la [référence série](commands.md).
+Le firmware initialise Bluepad32 si son mode de communication actif est Xbox. Pour le changer depuis le moniteur série, envoyer `SM:XBOX` ou `SM:SERIAL`, puis redémarrer. Les commandes série sont détaillées dans la [référence](commands.md).
 
-À l'allumage, le firmware démarre Bluepad32 seulement si le mode actif est Xbox. Mettez alors la manette en mode appairage et suivez les messages de connexion dans le moniteur série. Le code ne demande pas de PIN et n'exige pas un modèle Xbox précis; la compatibilité dépend de Bluepad32.
+Mettez la manette en mode appairage après le démarrage du robot et observez le moniteur série. Le firmware ne demande pas de code PIN. La compatibilité dépend de Bluepad32 et du modèle de manette.
 
-## Commandes de la manette
+## Conduite
 
-| Commande | Fonction implémentée |
+| Entrée | Action |
 |---|---|
-| Stick gauche vertical | Vitesse avant/arrière en mode manuel. |
-| Stick gauche horizontal | Angle du servo de direction en mode manuel. |
-| Gâchette LT / RT | Rotation sur place, avec une commande différentielle basée sur leur différence. |
-| A | Bascule le phare. |
-| B | Bascule entre contrôle manuel et autonome. |
-| X | Active/désactive le mode sentinelle. |
-| Y | Active le mode manuel; un nouvel appui alors que la commande manuelle est active ramène à `IDLE`. |
-| RB / LB | Augmente/diminue `targetSpeed` de 10, dans la plage 0–255. |
-| View / Back | Arrête les moteurs et passe à `IDLE`. Il ne s'agit pas d'un état d'arrêt d'urgence verrouillé. |
-| Home | Bascule l'affichage LCD entre les vues simple et capteurs. |
-| D-pad haut | Lance la calibration du compas. |
-| D-pad bas | Pose `requestMscToggle`, mais le firmware actuel ne consomme pas cet indicateur : aucune bascule MSC n'est effectuée. |
-| D-pad droite | Affiche une blague aléatoire depuis la carte SD. |
-| D-pad gauche | Aucune action assignée. |
+| RT | Avancer, proportionnellement à `targetSpeed`. |
+| LT | Reculer, proportionnellement à `targetSpeed`; RT et LT se compensent. |
+| Stick gauche horizontal | Diriger le servo avant en mode manuel. |
+| LB | Pivoter à gauche sur place lorsqu'il est maintenu. |
+| RB | Pivoter à droite sur place lorsqu'il est maintenu. |
+| Stick droit | Déplacer la tourelle en mode manuel ou au repos. |
+| Clic stick droit (R3) | Recentrer la tourelle. |
+| Y | Entrer en conduite manuelle; un nouvel appui en conduite manuelle arrête et passe à `IDLE`. |
+| A | Basculer entre le mode manuel et l'exploration autonome. |
+| X | Démarrer le suivi de cible. |
+| Bouton Menu (Start/Options) | Activer ou quitter le mode sentinelle. Le bouton Xbox lumineux n'est pas affecté dans le firmware. |
+| Clic stick gauche (L3) | Basculer le phare. |
+| D-pad haut / bas | Augmenter / diminuer `targetSpeed` de 10, borné à 0–255. |
+| D-pad gauche | Lancer le retour au point maison. Au démarrage, le point maison est l'origine de l'odométrie. |
+| D-pad droite | Enregistrer la position estimée comme point maison. |
 
-Les axes de manette ne sont traités qu'en état manuel. En sentinelle, un mouvement important du stick gauche fait revenir au contrôle manuel. Les constantes de boutons et la zone morte sont dans [`config.h`](../../config.h); le traitement est dans [`comms.cpp`](../../comms.cpp).
+En sentinelle, une entrée de conduite (gâchette ou mouvement marqué du stick gauche) revient en mode manuel. Les moteurs sont arrêtés en sentinelle.
+
+## Raccourcis avec View maintenu
+
+Le bouton **View/Back** est un modificateur lorsqu'il est maintenu. Le bouton **B** arrête toujours le robot, y compris si View est maintenu.
+
+| View + | Action |
+|---|---|
+| D-pad haut | Basculer l'affichage LCD simple / capteurs. |
+| D-pad bas | Afficher une blague si le robot est à l'arrêt. |
+| A | Calibrer le compas. |
+| X | Réinitialiser la carte et l'origine locale; le point maison revient à cette origine. |
+| Y | Imprimer la carte sur le port série. |
+
+## Arrêt et limites
+
+**B** commande un arrêt immédiat des moteurs et passe à `IDLE`; ce n'est pas un arrêt verrouillé qui demande une procédure de réarmement. Le bumper déclenche la réponse de sécurité prévue par le mode actif. Les limites de vitesse, zone morte, sens de la tourelle et brochage sont configurés dans [`config.h`](../../config.h) et `/config.txt`.

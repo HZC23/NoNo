@@ -1,25 +1,25 @@
-# Effets des LEDs NeoPixel
+# NeoPixels
 
-Le firmware initialise quatre NeoPixels WS2812 sur `NEOPIXEL_PIN` (GPIO 48) et actualise l'affichage toutes les 40 ms environ. Les effets sont implémentés dans [`led_fx.cpp`](../../led_fx.cpp); le nombre et la broche sont configurés dans [`config.h`](../../config.h).
+Le firmware contrôle quatre NeoPixels sur GPIO 48. Les effets automatiques sont rafraîchis au plus toutes les 40 ms dans [`led_fx.cpp`](../../led_fx.cpp).
 
-## Effets prioritaires
+## Priorités automatiques
 
-Ces états remplacent les effets individuels des LEDs :
-
-| État | Effet |
+| Condition | Effet |
 |---|---|
-| Évasion d'urgence ou robot confirmé bloqué | Toutes les LEDs clignotent blanc/rouge. |
-| `CLIFF_DETECTED` | Toutes les LEDs clignotent orange/éteint. |
-| `CALIBRATING_COMPASS` | Arc-en-ciel tournant sur les quatre LEDs. |
+| `EMERGENCY_EVASION` ou robot bloqué confirmé | Les quatre LEDs clignotent blanc/rouge. |
+| `CLIFF_DETECTED` | Les quatre clignotent orange/éteint. |
+| `CALIBRATING_COMPASS` | Arc-en-ciel tournant. |
 | `OBSTACLE_AVOIDANCE` ou `SMART_AVOIDANCE` | Scanner rouge sur les quatre LEDs. |
 
 ## Affichage standard
 
 | LED | Indication |
 |---:|---|
-| 0 | Battement vert; clignotement rouge si batterie critique ou robot bloqué; orange clignotant en état `CLIFF_DETECTED`. |
-| 1 | Bleu en mode manuel; violet en mode autonome; cyan en sentinelle. |
-| 2 | Vert si batterie normale; orange si faible; rouge clignotant si critique. |
-| 3 | Activité : vert pour mouvement avant/suivi de cap, rouge pour recul, jaune pour virage, bleu pour scan ou attente tourelle, éteint au repos. Clignote blanc si un obstacle est très proche. |
+| 0 | Battement vert; rouge clignotant si batterie critique ou blocage; orange clignotant à l'état falaise. |
+| 1 | Bleu en contrôle manuel, violet en contrôle autonome. Le mode sentinelle sélectionne le contrôle manuel, donc cette LED reste bleue. |
+| 2 | Vert batterie normale, orange batterie faible, rouge clignotant batterie critique. |
+| 3 | Vert déplacement avant/suivi de cap; rouge recul; jaune virage; bleu scan/attente tourelle; éteint au repos ou pour les autres états. Blanc clignotant si obstacle très proche. |
 
-`SMART_AVOIDANCE` et `OBSTACLE_AVOIDANCE` utilisent l'effet scanner rouge prioritaire. L'ordre effectif est celui des conditions de priorité de `led_fx_update()`. Les couleurs ne signalent pas une connexion Bluetooth, un accès SD ou une erreur I2C dédiée.
+## Test et commande manuelle
+
+Depuis le port série : `led:test` affiche successivement rouge, vert et bleu, LED par LED; `led:255,0,0` force une couleur sur toute la bande; `led:auto` revient aux effets du robot. Une commande manuelle reste prioritaire jusqu'à `led:auto`.

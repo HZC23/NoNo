@@ -7,6 +7,7 @@
 #include <EEPROM.h>
 #include <SPI.h>
 #include <driver/gpio.h>
+#include <esp_timer.h>
 
 
 // --- HARDWARE OBJECTS DEFINITIONS ---
@@ -106,6 +107,39 @@ int Tourelle::getAngleVertical() {
     return servoV.read();
 }
 
+
+// --- BUZZER ---
+// Pas de tone() : il prend le canal PWM 0, celui du servo de direction.
+static esp_timer_handle_t buzzerTimer = NULL;
+static volatile uint32_t buzzerToggles = 0;
+
+static void buzzerTick(void*) {
+    if (buzzerToggles == 0) {
+        esp_timer_stop(buzzerTimer);
+        digitalWrite(BUZZER_PIN, LOW);
+        return;
+    }
+    buzzerToggles = buzzerToggles - 1;
+    digitalWrite(BUZZER_PIN, buzzerToggles & 1);
+}
+
+void buzzerBeep(uint32_t freqHz, uint32_t durationMs) {
+    if (buzzerTimer == NULL) {
+        esp_timer_create_args_t args = {};
+        args.callback = buzzerTick;
+        args.name = "buzzer";
+        if (esp_timer_create(&args, &buzzerTimer) != ESP_OK) return;
+    }
+    esp_timer_stop(buzzerTimer);
+    buzzerToggles = 2 * freqHz * durationMs / 1000;
+    esp_timer_start_periodic(buzzerTimer, 500000 / freqHz);
+}
+
+void buzzerOff() {
+    if (buzzerTimer != NULL) esp_timer_stop(buzzerTimer);
+    buzzerToggles = 0;
+    digitalWrite(BUZZER_PIN, LOW);
+}
 
 // --- GENERAL ---
 void Arret() {
