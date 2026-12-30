@@ -38,7 +38,8 @@ void updateLcdDisplay(Robot& robot);
 
 // Haptics
 void trigger_rumble(uint8_t duration, uint8_t weak_magnitude, uint8_t strong_magnitude);
-void toggle_msc_mode();
+void rumble_alert();   // fort : arret, vide, choc, obstacle, panne
+void rumble_soft();    // moyen : commandes et changements d'etat
 
 // --- Xbox Controller Class ---
 class XboxControllerBluepad {

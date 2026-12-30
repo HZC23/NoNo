@@ -1,5 +1,7 @@
 #include "perception.h"
 
+bool turretLowIsLeft = true;
+
 void percReset(Perception& p) {
   for (int i = 0; i < PERC_BINS; i++) { p.cm[i] = PERC_UNKNOWN; p.at[i] = 0; }
   for (int i = 0; i < 3; i++) { p.us[i] = PERC_UNKNOWN; p.usAt[i] = 0; }

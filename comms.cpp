@@ -36,6 +36,18 @@ void trigger_rumble(uint8_t duration, uint8_t weak_magnitude, uint8_t strong_mag
     }
 }
 
+static uint32_t alertUntil = 0;
+
+void rumble_alert() {
+    alertUntil = millis() + RUMBLE_ALERT_MS;
+    trigger_rumble(RUMBLE_ALERT_MS, RUMBLE_ALERT_POWER, RUMBLE_ALERT_POWER);
+}
+
+void rumble_soft() {
+    if ((int32_t)(alertUntil - millis()) > 0) return;   // ne pas couvrir une alerte
+    trigger_rumble(RUMBLE_SOFT_MS, RUMBLE_SOFT_POWER, RUMBLE_SOFT_POWER);
+}
+
 // --- Terminal Implementation ---
 void checkSerial() {
     static char cmdBuffer[CMD_BUFFER_SIZE];
@@ -110,7 +122,7 @@ void processCommand(const char* command) {
                 if (strcasecmp(value_str, "AVOID") == 0) {
                     robot.currentNavMode = AUTONOMOUS_CONTROL;
                     if (robot.targetSpeed == 0) robot.targetSpeed = robot.speedAvg;
-                    nav_reset();
+                    nav_explore();
                     changeState(robot, robot.brainEnabled ? MOVING_FORWARD : SMART_AVOIDANCE);
                 } else if (strcasecmp(value_str, "SENTRY") == 0) {
                     robot.currentNavMode = MANUAL_CONTROL;
@@ -121,6 +133,9 @@ void processCommand(const char* command) {
                 }
             }
         } 
+        else if (strcasecmp(token, "go") == 0) {
+            nav_command(robot, value_str);
+        }
         else if (strcasecmp(token, "map") == 0) {
             robot.mapRequested = true;
         }
@@ -437,7 +452,7 @@ void XboxControllerBluepad::onConnectedController(ControllerPtr ctl) {
             LOG_INFO("CALLBACK: Controller connected, index=%d", i);
             myControllers[i] = ctl;
             lastStates[i] = ControllerState();
-            trigger_rumble(50, 0, 150);
+            rumble_soft();
             break;
         }
     }
@@ -448,8 +463,14 @@ void XboxControllerBluepad::onDisconnectedController(ControllerPtr ctl) {
         if (myControllers[i] == ctl) {
             LOG_INFO("CALLBACK: Controller disconnected, index=%d", i);
             myControllers[i] = nullptr;
+            robot_ptr->turretStickX = 0;
+            robot_ptr->turretStickY = 0;
             if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
                 changeState(*robot_ptr, IDLE);
+            } else if (robot_ptr->currentNavMode == AUTONOMOUS_CONTROL && !xboxController.isConnected()) {
+                LOG_WARN("Manette perdue en autonome : retour maison");
+                nav_return_home(*robot_ptr);
+                setLcdText(*robot_ptr, "Manette perdue\nJe rentre");
             }
             break;
         }
@@ -468,169 +489,183 @@ bool XboxControllerBluepad::isConnected() {
     return false;
 }
 
+static void emergencyStop(Robot& robot) {
+    LOG_INFO("XBOX: EMERGENCY STOP button pressed");
+    rumble_alert();
+    robot.currentNavMode = MANUAL_CONTROL;
+    robot.manualTargetVelocity = 0;
+    robot.manualTargetTurn = 0;
+    robot.currentPwmA = 0;
+    robot.currentPwmB = 0;
+    robot.turretStickX = 0;
+    robot.turretStickY = 0;
+    robot.turretManual = false;
+    Servodirection.write(robot.servoNeutralDir);
+    Arret();
+    changeState(robot, IDLE);
+}
+
+static void startManual(Robot& robot) {
+    robot.currentNavMode = MANUAL_CONTROL;
+    if (robot.targetSpeed == 0) robot.targetSpeed = VITESSE_MOYENNE;
+    changeState(robot, MANUAL_COMMAND_MODE);
+}
+
+static void changeSpeed(Robot& robot, int delta) {
+    rumble_soft();
+    robot.targetSpeed = constrain(robot.targetSpeed + delta, 0, PWM_MAX);
+    LOG_DEBUG("targetSpeed changed to: %d", robot.targetSpeed);
+}
+
+static void centerTurret(Robot& robot) {
+    robot.turretManual = false;
+    robot.turretPanAngle = 90;
+    robot.turretTiltAngle = robot.servoNeutralTurret;
+    if (tourelle.isAttached()) tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
+}
+
 void XboxControllerBluepad::processControllers() {
     BP32.update();
-    
 
-    
     for (int i = 0; i < BP32_MAX_CONTROLLERS; i++) {
         ControllerPtr ctl = myControllers[i];
-        if (ctl && ctl->isConnected() && ctl->hasData()) {
-            uint32_t currentButtons = ctl->buttons();
-            uint8_t currentDpad = ctl->dpad();
-            uint16_t currentMiscButtons = ctl->miscButtons();
-            ControllerState& last = lastStates[i];
+        if (!ctl || !ctl->isConnected() || !ctl->hasData()) continue;
 
-            #define WAS_MAIN_BUTTON_PRESSED(button) ((currentButtons & button) && !(last.buttons & button))
-            #define WAS_DPAD_PRESSED(button) ((currentDpad & button) && !(last.dpad & button))
-            #define WAS_MISC_BUTTON_PRESSED(button) ((currentMiscButtons & button) && !(last.miscButtons & button))
+        uint32_t currentButtons = ctl->buttons();
+        uint8_t currentDpad = ctl->dpad();
+        uint16_t currentMiscButtons = ctl->miscButtons();
+        ControllerState& last = lastStates[i];
 
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_MANUAL)) {
-                LOG_INFO("XBOX: TOGGLE_MANUAL button pressed");
-                trigger_rumble(40, 120, 0);
-                robot_ptr->currentNavMode = MANUAL_CONTROL;
-                if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
-                    changeState(*robot_ptr, IDLE);
-                } else {
-                    if (robot_ptr->targetSpeed == 0) robot_ptr->targetSpeed = VITESSE_MOYENNE;
-                    changeState(*robot_ptr, MANUAL_COMMAND_MODE);
-                }
-            }
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_AVOIDANCE)) {
-                LOG_INFO("XBOX: TOGGLE_AVOIDANCE button pressed");
-                trigger_rumble(40, 120, 0);
-                toggleAutonomousMode(*robot_ptr);
-            }
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_SENTRY)) {
-                LOG_INFO("XBOX: TOGGLE_SENTRY button pressed");
-                trigger_rumble(40, 120, 0);
-                if (robot_ptr->currentState == SENTRY_MODE) changeState(*robot_ptr, IDLE);
-                else changeState(*robot_ptr, SENTRY_MODE);
-            }
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_TOGGLE_HEADLIGHT)) {
-                LOG_INFO("XBOX: TOGGLE_HEADLIGHT (Button A) pressed - headlight was %s", robot_ptr->headlightOn ? "ON" : "OFF");
-                trigger_rumble(40, 120, 0);
-                robot_ptr->headlightOn = !robot_ptr->headlightOn;
-                if (robot_ptr->headlightOn) {
-                    LOG_INFO("Headlight ON via Xbox");
-                    headlightOn();
-                } else {
-                    LOG_INFO("Headlight OFF via Xbox");
-                    headlightOff();
-                }
-            }
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_SPEED_UP)) {
-                trigger_rumble(25, 80, 0);
-                robot_ptr->targetSpeed = constrain(robot_ptr->targetSpeed + XBOX_SPEED_INCREMENT, 0, PWM_MAX);
-                LOG_DEBUG("targetSpeed changed to: %d", robot_ptr->targetSpeed);
-            }
-            if (WAS_MAIN_BUTTON_PRESSED(XBOX_BTN_SPEED_DOWN)) {
-                trigger_rumble(25, 80, 0);
-                robot_ptr->targetSpeed = constrain(robot_ptr->targetSpeed - XBOX_SPEED_INCREMENT, 0, PWM_MAX);
-                LOG_DEBUG("targetSpeed changed to: %d", robot_ptr->targetSpeed);
-            }
+        auto pressed = [&](uint32_t b) { return (currentButtons & b) && !(last.buttons & b); };
+        auto dpadPressed = [&](uint8_t b) { return (currentDpad & b) && !(last.dpad & b); };
+        auto miscPressed = [&](uint16_t b) { return (currentMiscButtons & b) && !(last.miscButtons & b); };
+        const bool viewHeld = currentMiscButtons & XBOX_BTN_MODIFIER;
 
-            if (WAS_MISC_BUTTON_PRESSED(XBOX_BTN_TOGGLE_LCD_MODE)) {
-                if (robot_ptr->lcdInfoMode == LCD_INFO_SIMPLE) {
-                    robot_ptr->lcdInfoMode = LCD_INFO_SENSORS;
-                } else {
-                    robot_ptr->lcdInfoMode = LCD_INFO_SIMPLE;
-                }
+        if (pressed(XBOX_BTN_EMERGENCY_STOP)) {
+            // Prioritaire : les autres appuis du meme instant sont ignores
+            emergencyStop(*robot_ptr);
+        } else if (viewHeld) {
+            if (dpadPressed(XBOX_VIEW_DPAD_LCD_MODE)) {
+                rumble_soft();
+                robot_ptr->lcdInfoMode = (robot_ptr->lcdInfoMode == LCD_INFO_SIMPLE)
+                                             ? LCD_INFO_SENSORS : LCD_INFO_SIMPLE;
             }
-            if (WAS_MISC_BUTTON_PRESSED(XBOX_BTN_EMERGENCY_STOP)) {
-                LOG_INFO("XBOX: EMERGENCY STOP button pressed");
-                trigger_rumble(100, 255, 255);
-                robot_ptr->currentNavMode = MANUAL_CONTROL;
-                robot_ptr->manualTargetVelocity = 0;
-                robot_ptr->manualTargetTurn = 0;
-                robot_ptr->currentPwmA = 0;
-                robot_ptr->currentPwmB = 0;
-                Servodirection.write(robot_ptr->servoNeutralDir);
-                Arret();
-                changeState(*robot_ptr, IDLE);
-            }
-
-            if (WAS_DPAD_PRESSED(DPAD_RIGHT)) {
+            if (dpadPressed(XBOX_VIEW_DPAD_JOKE)) {
                 // lecture SD lente : jamais en roulant
                 if (robot_ptr->currentState == IDLE) displayRandomJoke(*robot_ptr);
             }
-
-            if (WAS_DPAD_PRESSED(DPAD_UP)) {
-                if (XBOX_DPAD_UP_ACTION == XBOX_ACTION_CALIBRATE_COMPASS) {
-                    LOG_INFO("D-Pad Up pressed: Initiating compass calibration.");
-                    changeState(*robot_ptr, CALIBRATING_COMPASS);
-                }
+            if (pressed(XBOX_VIEW_BTN_CALIBRATE)) {
+                LOG_INFO("XBOX: compass calibration");
+                changeState(*robot_ptr, CALIBRATING_COMPASS);
             }
-
-            if (WAS_DPAD_PRESSED(DPAD_DOWN)) {
-                if (XBOX_DPAD_DOWN_ACTION == XBOX_ACTION_TOGGLE_MSC) {
-                    toggle_msc_mode();
-                }
+            if (pressed(XBOX_VIEW_BTN_ERASE_MAP)) {
+                rumble_soft();
+                nav_command(*robot_ptr, "reset");
             }
-
-            if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
-                // Read all axes and triggers
-                int32_t joyY_left = ctl->axisY();
-                int32_t joyX_left = ctl->axisX();
-                int32_t lt_val = ctl->brake();
-                int32_t rt_val = ctl->throttle();
-
-                // --- Movement Control (Left Stick + Triggers) ---
-                if (lt_val > 150 || rt_val > 150) {
-                    // Differential Pivot Turn Mode (Triggers)
-                    Servodirection.write(robot_ptr->servoNeutralDir);
-                    robot_ptr->manualTargetVelocity = 0;
-                    robot_ptr->manualTargetTurn = map(rt_val - lt_val, -1023, 1023, robot_ptr->targetSpeed, -robot_ptr->targetSpeed);
-
-                } else {
-                    // Ackermann Steering Mode (Left Stick)
-                    // Velocity from Left Stick Y
-                    robot_ptr->manualTargetVelocity = map(joyY_left, XBOX_JOYSTICK_MIN, XBOX_JOYSTICK_MAX, robot_ptr->targetSpeed, -robot_ptr->targetSpeed);
-                    if(abs(joyY_left) < XBOX_JOYSTICK_DEADZONE) robot_ptr->manualTargetVelocity = 0;
-
-                    // Steering angle from Left Stick X
-                    int targetSteeringAngle = map(joyX_left, XBOX_JOYSTICK_MIN, XBOX_JOYSTICK_MAX, robot_ptr->servoDirMax, robot_ptr->servoDirMin);
-                    targetSteeringAngle = constrain(targetSteeringAngle, robot_ptr->servoDirMin, robot_ptr->servoDirMax);
-                    if(abs(joyX_left) < XBOX_JOYSTICK_DEADZONE) {
-                      Servodirection.write(robot_ptr->servoNeutralDir); // Center steering if joystick is near center
-                      robot_ptr->manualTargetSteeringAngle = robot_ptr->servoNeutralDir;
-                    } else {
-                      Servodirection.write(targetSteeringAngle);
-                      robot_ptr->manualTargetSteeringAngle = targetSteeringAngle;
-                    }
-                    
-                    // In Ackermann mode, manualTargetTurn is not directly used for turning motors,
-                    // but we might need to set it to 0 or use it for speed differential later.
-                    robot_ptr->manualTargetTurn = 0; 
-                }
-
-            } else if (robot_ptr->currentState == SENTRY_MODE) {
-                // Joystick activity in sentry mode returns to manual mode
-                int32_t joyY_left = ctl->axisY();
-                int32_t joyX_left = ctl->axisX();
-                if (abs(joyY_left) > XBOX_JOYSTICK_DEADZONE * 3 || abs(joyX_left) > XBOX_JOYSTICK_DEADZONE * 3) {
-                    LOG_INFO("XBOX: Joystick activity detected in SENTRY, switching to MANUAL");
-                    trigger_rumble(50, 100, 0);
+            if (pressed(XBOX_VIEW_BTN_PRINT_MAP)) {
+                rumble_soft();
+                robot_ptr->mapRequested = true;
+            }
+        } else {
+            if (pressed(XBOX_BTN_TOGGLE_MANUAL)) {
+                LOG_INFO("XBOX: TOGGLE_MANUAL button pressed");
+                rumble_soft();
+                if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
                     robot_ptr->currentNavMode = MANUAL_CONTROL;
-                    if (robot_ptr->targetSpeed == 0) robot_ptr->targetSpeed = VITESSE_MOYENNE;
-                    changeState(*robot_ptr, MANUAL_COMMAND_MODE);
+                    changeState(*robot_ptr, IDLE);
+                } else {
+                    startManual(*robot_ptr);
                 }
-                robot_ptr->manualTargetVelocity = 0;
-                robot_ptr->manualTargetTurn = 0;
-            } else {
-                // If not in manual mode, ensure targets are zero
-                robot_ptr->manualTargetVelocity = 0;
-                robot_ptr->manualTargetTurn = 0;
             }
-            last.buttons = currentButtons;
-            last.dpad = currentDpad;
-            last.miscButtons = currentMiscButtons;
+            if (pressed(XBOX_BTN_TOGGLE_EXPLORE)) {
+                LOG_INFO("XBOX: TOGGLE_EXPLORE button pressed");
+                rumble_soft();
+                toggleAutonomousMode(*robot_ptr);
+            }
+            if (pressed(XBOX_BTN_FOLLOW)) {
+                rumble_soft();
+                nav_command(*robot_ptr, "follow");
+            }
+            if (miscPressed(XBOX_BTN_TOGGLE_SENTRY)) {
+                LOG_INFO("XBOX: TOGGLE_SENTRY button pressed");
+                rumble_soft();
+                robot_ptr->currentNavMode = MANUAL_CONTROL;
+                changeState(*robot_ptr, robot_ptr->currentState == SENTRY_MODE ? IDLE : SENTRY_MODE);
+            }
+            if (pressed(XBOX_BTN_TOGGLE_HEADLIGHT)) {
+                rumble_soft();
+                robot_ptr->headlightOn = !robot_ptr->headlightOn;
+                if (robot_ptr->headlightOn) headlightOn();
+                else headlightOff();
+                LOG_INFO("XBOX: headlight %s", robot_ptr->headlightOn ? "ON" : "OFF");
+            }
+            if (pressed(XBOX_BTN_CENTER_TURRET)) {
+                centerTurret(*robot_ptr);
+            }
+            if (dpadPressed(XBOX_DPAD_SPEED_UP))   changeSpeed(*robot_ptr, XBOX_SPEED_INCREMENT);
+            if (dpadPressed(XBOX_DPAD_SPEED_DOWN)) changeSpeed(*robot_ptr, -XBOX_SPEED_INCREMENT);
+            if (dpadPressed(XBOX_DPAD_GO_HOME)) {
+                rumble_soft();
+                nav_command(*robot_ptr, "home");
+            }
+            if (dpadPressed(XBOX_DPAD_SET_HOME)) {
+                rumble_soft();
+                nav_command(*robot_ptr, "here");
+            }
         }
-    }
-}
 
-// --- New function for toggling MSC ---
-void toggle_msc_mode() {
-    LOG_INFO("Toggle MSC mode requested via controller.");
-    robot.requestMscToggle = true;
+        // --- Axes ---
+        const int32_t steerX = ctl->axisX();
+        const int32_t steerY = ctl->axisY();
+        const int32_t reverse = ctl->brake();     // LT
+        const int32_t forward = ctl->throttle();  // RT
+
+        // Le stick droit est seulement memorise : updateTurret() l'applique a cadence fixe
+        robot_ptr->turretStickX = ctl->axisRX();
+        robot_ptr->turretStickY = ctl->axisRY();
+
+        if (robot_ptr->currentState == SENTRY_MODE &&
+            (forward > XBOX_TRIGGER_WAKE || reverse > XBOX_TRIGGER_WAKE ||
+             abs(steerX) > XBOX_JOYSTICK_DEADZONE * 3 || abs(steerY) > XBOX_JOYSTICK_DEADZONE * 3)) {
+            LOG_INFO("XBOX: driving input in SENTRY, switching to MANUAL");
+            rumble_soft();
+            startManual(*robot_ptr);
+        }
+
+        if (robot_ptr->currentState == MANUAL_COMMAND_MODE) {
+            const bool pivotLeft = currentButtons & XBOX_BTN_PIVOT_LEFT;
+            const bool pivotRight = currentButtons & XBOX_BTN_PIVOT_RIGHT;
+
+            if (pivotLeft != pivotRight) {
+                Servodirection.write(robot_ptr->servoNeutralDir);
+                robot_ptr->manualTargetSteeringAngle = robot_ptr->servoNeutralDir;
+                robot_ptr->manualTargetVelocity = 0;
+                robot_ptr->manualTargetTurn = pivotLeft ? robot_ptr->targetSpeed : -robot_ptr->targetSpeed;
+            } else {
+                // Vitesse proportionnelle : RT avance, LT recule, les deux se compensent
+                int32_t drive = forward - reverse;
+                if (abs(drive) < XBOX_TRIGGER_DEADZONE) drive = 0;
+                robot_ptr->manualTargetVelocity =
+                    constrain(drive * robot_ptr->targetSpeed / XBOX_TRIGGER_MAX,
+                              -robot_ptr->targetSpeed, robot_ptr->targetSpeed);
+                robot_ptr->manualTargetTurn = 0;
+
+                int angle = robot_ptr->servoNeutralDir;
+                if (abs(steerX) >= XBOX_JOYSTICK_DEADZONE) {
+                    angle = map(steerX, XBOX_JOYSTICK_MIN, XBOX_JOYSTICK_MAX,
+                                robot_ptr->servoDirMax, robot_ptr->servoDirMin);
+                    angle = constrain(angle, robot_ptr->servoDirMin, robot_ptr->servoDirMax);
+                }
+                Servodirection.write(angle);
+                robot_ptr->manualTargetSteeringAngle = angle;
+            }
+        } else {
+            robot_ptr->manualTargetVelocity = 0;
+            robot_ptr->manualTargetTurn = 0;
+        }
+
+        last.buttons = currentButtons;
+        last.dpad = currentDpad;
+        last.miscButtons = currentMiscButtons;
+    }
 }

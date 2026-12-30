@@ -3,8 +3,9 @@
 #define PERCEPTION_H
 #include <stdint.h>
 
-// Convention tourelle : true si un angle servo < 90 regarde à GAUCHE. À VÉRIFIER sur le robot.
-#define TURRET_LOW_ANGLE_IS_LEFT true
+// Convention tourelle : vrai si un angle servo < 90 regarde à GAUCHE (cfg:TOURELLE_INVERSEE)
+extern bool turretLowIsLeft;
+#define TURRET_LOW_ANGLE_IS_LEFT turretLowIsLeft
 
 #define PERC_BINS          19     // 0..180 deg, pas de 10
 #define PERC_FAR_CM        200    // "rien vu à portée"

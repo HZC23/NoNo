@@ -156,7 +156,7 @@ void calibrateCompass(Robot& robot) {
         calibrationStarted = true;
         setLcdText(robot, "Tournez le robot");
         lastLcdUpdateTime = millis();
-        trigger_rumble(50, 0, 150); // Start feedback
+        rumble_soft(); // Start feedback
     }
 
     unsigned long elapsed = millis() - startTime;
@@ -191,7 +191,7 @@ void calibrateCompass(Robot& robot) {
         LOG_ERROR("=== CALIBRATION TIMEOUT ===");
         setLcdText(robot, "Calib. TIMEOUT");
         calibrationStarted = false;
-        trigger_rumble(100, 200, 0); // Error feedback
+        rumble_alert(); // Error feedback
         changeState(robot, IDLE);
     } else {
         LOG_INFO("=== CALIBRATION TERMINEE ===");
@@ -205,14 +205,14 @@ void calibrateCompass(Robot& robot) {
             robot.compassCalibrated = true;
             LOG_INFO("-> Calibration REUSSIE. RangeX=%d, RangeY=%d", rangeX, rangeY);
             setLcdText(robot, "Calib. OK");
-            trigger_rumble(50, 0, 255); // Success feedback
+            rumble_soft(); // Success feedback
         } else {
             robot.compassCalibrated = false;
             LOG_WARN("-> Calibration DEFAILLANTE. RangeX=%d (need >=%d), RangeY=%d (need >=%d)", 
                      rangeX, COMPASS_CALIBRATION_VALIDATION_THRESHOLD, 
                      rangeY, COMPASS_CALIBRATION_VALIDATION_THRESHOLD);
             setLcdText(robot, "Calib. TROP COURT");
-            trigger_rumble(100, 200, 0); // Failure feedback
+            rumble_alert(); // Failure feedback
         }
         if (robot.compassCalibrated) saveCompassCalibration(robot);
         else loadCompassCalibration(robot);   // garder l'ancienne calibration

@@ -80,7 +80,15 @@
 
 // --- Default Cliff Detection Parameters (Overridden by config.txt) ---
 #define SEUIL_VIDE 50               // Sensor threshold to detect a drop-off/cliff
-#define CLIFF_CHECK_INTERVAL_MS 2000 // Interval between cliff checks
+#define CLIFF_CHECK_DISTANCE_CM 12   // controle du sol tous les 12 cm
+#define CLIFF_AHEAD_CM 30            // du centre du robot au point vise au sol : a MESURER
+#define CLIFF_CHECK_TURN_DEG 30      // et apres avoir change de cap
+#define ACCEL_ODO_CORRECT 1          // 0 : l'accelerometre mesure sans rien corriger
+#define HOME_TIMEOUT_MS 300000UL     // abandon du retour apres 5 minutes
+#define RUMBLE_ALERT_MS 250
+#define RUMBLE_ALERT_POWER 255
+#define RUMBLE_SOFT_MS 80
+#define RUMBLE_SOFT_POWER 110
 
 // --- Default Laser Sensor Parameters (Overridden by config.txt) ---
 #define VL53L1X_TIMING_BUDGET_US 50000          // Time budget (us) for laser sensor measurement
@@ -224,7 +232,6 @@
 #define BLUETOOTH_TASK_DELAY_MS 10
 #define MUTEX_WAIT_TICKS 10
 #define APP_FAILSAFE_TIMEOUT_MS 500
-#define SERIAL_FAILSAFE_MS 2000   // arrêt si la commande M: n'est pas répétée
 
 // === XBOX CONTROLLER CONSTANTS ===
 #define GAMEPAD_NAME "Xbox Wireless Controller" // The name of your BLE Gamepad. Adjust if necessary.
@@ -232,39 +239,38 @@
 #define XBOX_JOYSTICK_MIN -512
 #define XBOX_JOYSTICK_MAX 511
 #define XBOX_SPEED_INCREMENT 10
+#define XBOX_TRIGGER_MAX 1023
+#define XBOX_TRIGGER_DEADZONE 30        // gachettes (0-1023) : repos
+#define XBOX_TRIGGER_WAKE 150           // gachettes : seuil pour sortir de la sentinelle
+#define XBOX_TURRET_DEADZONE 80         // stick droit (-512..511) : la tourelle ne derive pas
+#define XBOX_TURRET_MAX_STEP 3          // degres par pas de 30 ms, stick a fond
 
 // === XBOX CONTROLLER BUTTON MAPPINGS ===
-// Assign actions to controller buttons here.
-//
-// Available "Main" Buttons (for face buttons, shoulders, and thumbs):
-// - BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y
-// - BUTTON_SHOULDER_L, BUTTON_SHOULDER_R
-// - BUTTON_THUMB_L, BUTTON_THUMB_R
-//
-// Available "Misc" Buttons (for menu-style buttons):
-// - MISC_BUTTON_BACK  (the "View" button on an Xbox controller)
-// - MISC_BUTTON_HOME  (the glowing "Xbox" button)
-
+// Conduite : RT avancer, LT reculer, stick gauche direction, LB / RB pivoter.
+// Tourelle : stick droit regarder, clic du stick droit (R3) recentrer.
+// MISC_BUTTON_BACK = bouton Affichage, MISC_BUTTON_HOME = bouton Menu.
+// Le bouton Xbox reste libre.
+#define XBOX_BTN_EMERGENCY_STOP       BUTTON_B          // toujours actif, meme avec Affichage
 #define XBOX_BTN_TOGGLE_MANUAL        BUTTON_Y
-#define XBOX_BTN_TOGGLE_HEADLIGHT     BUTTON_A
-#define XBOX_BTN_TOGGLE_AVOIDANCE     BUTTON_B
-#define XBOX_BTN_TOGGLE_SENTRY        BUTTON_X
-#define XBOX_BTN_SPEED_UP             BUTTON_SHOULDER_R
-#define XBOX_BTN_SPEED_DOWN           BUTTON_SHOULDER_L
-#define XBOX_BTN_EMERGENCY_STOP       MISC_BUTTON_BACK
-#define XBOX_BTN_TOGGLE_LCD_MODE      MISC_BUTTON_HOME
+#define XBOX_BTN_TOGGLE_EXPLORE       BUTTON_A
+#define XBOX_BTN_FOLLOW               BUTTON_X
+#define XBOX_BTN_PIVOT_LEFT           BUTTON_SHOULDER_L
+#define XBOX_BTN_PIVOT_RIGHT          BUTTON_SHOULDER_R
+#define XBOX_BTN_TOGGLE_HEADLIGHT     BUTTON_THUMB_L
+#define XBOX_BTN_CENTER_TURRET        BUTTON_THUMB_R
+#define XBOX_BTN_TOGGLE_SENTRY        MISC_BUTTON_HOME  // Menu
+#define XBOX_DPAD_SPEED_UP            DPAD_UP
+#define XBOX_DPAD_SPEED_DOWN          DPAD_DOWN
+#define XBOX_DPAD_GO_HOME             DPAD_LEFT
+#define XBOX_DPAD_SET_HOME            DPAD_RIGHT
 
-// --- XBOX CONTROLLER D-PAD MAPPINGS ---
-// Define the actions available for the D-Pad
-#define XBOX_ACTION_NONE                0
-#define XBOX_ACTION_CALIBRATE_COMPASS   1
-#define XBOX_ACTION_TOGGLE_MSC          2
-
-// Assign an action to each D-Pad button
-#define XBOX_DPAD_UP_ACTION     XBOX_ACTION_CALIBRATE_COMPASS
-#define XBOX_DPAD_DOWN_ACTION   XBOX_ACTION_TOGGLE_MSC
-#define XBOX_DPAD_LEFT_ACTION   XBOX_ACTION_NONE
-#define XBOX_DPAD_RIGHT_ACTION  XBOX_ACTION_NONE
+// --- Avec Affichage maintenu (reglages rares ou risques) ---
+#define XBOX_BTN_MODIFIER             MISC_BUTTON_BACK  // Affichage
+#define XBOX_VIEW_DPAD_LCD_MODE       DPAD_UP
+#define XBOX_VIEW_DPAD_JOKE           DPAD_DOWN         // a l'arret seulement
+#define XBOX_VIEW_BTN_CALIBRATE       BUTTON_A
+#define XBOX_VIEW_BTN_ERASE_MAP       BUTTON_X
+#define XBOX_VIEW_BTN_PRINT_MAP       BUTTON_Y
 
 
 // === SAFETY & PERSISTENT MODE ===

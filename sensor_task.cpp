@@ -89,6 +89,7 @@ void perception_update(Robot& robot) {
   static int prevPan = 90, prevTilt = 90;
   static uint32_t stableFrom = 0;
   uint32_t now = millis();
+  turretLowIsLeft = !robot.turretInverted;
 
   int dPan = abs(robot.turretPanAngle - prevPan);
   int dTilt = abs(robot.turretTiltAngle - prevTilt);

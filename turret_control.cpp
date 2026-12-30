@@ -10,8 +10,43 @@ void stabilizeTurretTilt(Robot& robot) {
     robot.turretTiltAngle = constrain(targetTilt, 70, 110); // Physical limits of the servo
 }
 
+static int turretStickStep(int value) {
+    if (abs(value) < XBOX_TURRET_DEADZONE) return 0;
+    int step = map(abs(value), XBOX_TURRET_DEADZONE, XBOX_JOYSTICK_MAX, 1, XBOX_TURRET_MAX_STEP);
+    step = constrain(step, 1, XBOX_TURRET_MAX_STEP);
+    return value > 0 ? step : -step;
+}
+
+// Stick droit, comme une camera. Retourne true tant que le pilote a la main.
+static bool manualTurret(Robot& robot) {
+    // En autonome et en sentinelle, le robot a besoin de sa tourelle
+    if (robot.currentState != IDLE && robot.currentState != MANUAL_COMMAND_MODE) {
+        robot.turretManual = false;
+        return false;
+    }
+
+    int dx = turretStickStep(robot.turretStickX);
+    int dy = turretStickStep(robot.turretStickY);
+    if (dx != 0 || dy != 0) {
+        robot.turretManual = true;
+        if (!tourelle.isAttached()) tourelle.attach();   // detachee a l'arret
+    }
+    if (!robot.turretManual || !tourelle.isAttached()) return robot.turretManual;
+
+    if (millis() - robot.lastTurretUpdateTime > 30) {
+        robot.lastTurretUpdateTime = millis();
+        robot.turretPanAngle = constrain(robot.turretPanAngle + (TURRET_LOW_ANGLE_IS_LEFT ? dx : -dx), 30, 150);
+        // stick vers le haut = valeur negative = angle plus petit (ANGLE_SOL est grand)
+        robot.turretTiltAngle = constrain(robot.turretTiltAngle + dy, 70, 140);
+        tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
+    }
+    return true;
+}
+
 // --- Main Turret Update Logic ---
 void updateTurret(Robot& robot) {
+    if (manualTurret(robot)) return;
+
     // 1. Guard: Check if servos are attached
     if (!tourelle.isAttached()) {
         return;
@@ -36,6 +71,7 @@ void updateTurret(Robot& robot) {
             case MOVING_FORWARD:
                 if (robot.brainEnabled && robot.currentNavMode == AUTONOMOUS_CONTROL) {
                     robot.turretPanAngle = nav_gaze_pan();   // le cerveau choisit où regarder
+                    robot.turretTiltAngle = nav_gaze_tilt(robot.turretTiltAngle);
                     break;
                 }
                 // sinon : balayage normal ci-dessous

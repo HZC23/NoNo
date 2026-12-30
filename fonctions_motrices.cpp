@@ -46,7 +46,9 @@ const char* stateToString(RobotState state) {
 void changeState(Robot& robot, RobotState newState, ObstacleAvoidanceState avoidState) {
   if (robot.currentState == newState && newState != OBSTACLE_AVOIDANCE) return;
   
-  trigger_rumble(75, 0, 255); // MAX haptic feedback for state change
+  // Le controle du sol est silencieux : il revient sans cesse
+  if (newState == CLIFF_DETECTED || newState == STUCK) rumble_alert();
+  else if (newState != CHECKING_GROUND && robot.currentState != CHECKING_GROUND) rumble_soft();
 
   // --- Servo Power Management ---
   if (newState == IDLE) {
@@ -280,7 +282,7 @@ void calculateManualPwm(Robot& robot, int& outPwmA, int& outPwmB) {
         velocity = 0; // Prevent forward motion
         turn = 0;     // Stop turning
         Servodirection.write(robot.servoNeutralDir); // Center steering
-        trigger_rumble(40, 200, 0); // Stronger haptic notification for safety override
+        rumble_alert(); // Stronger haptic notification for safety override
     }
 
     outPwmA = constrain(velocity - turn, -PWM_MAX, PWM_MAX);
@@ -420,7 +422,7 @@ void handleSentryModeState(Robot& robot) {
                 robot.intruderAngle = robot.turretPanAngle;
                 robot.sentryState = SENTRY_TRACKING;
                 robot.lastActionTime = millis(); // Start tracking timer
-                trigger_rumble(50, 100, 150);
+                rumble_alert();
             }
             break;
 
@@ -528,6 +530,8 @@ void handleCheckingGroundState(Robot& robot, int& pwmA, int& pwmB) {
     switch (robot.groundCheckState) {
         case GC_START: {
             robot.lastActionTime = millis();
+            static const int PAN[3] = {90, 60, 120};   // devant, puis devant chaque coin
+            robot.turretPanAngle = PAN[robot.groundPoint];    // jamais la ou la tete regardait
             robot.turretTiltAngle = robot.servoAngleGround;
             if (tourelle.isAttached()) tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
             robot.groundCheckState = GC_WAIT;
@@ -539,14 +543,18 @@ void handleCheckingGroundState(Robot& robot, int& pwmA, int& pwmB) {
             // Il faut des mesures prises APRES l'arrivée du servo
             bool fresh = (int32_t)(robot.settledSampleMs - robot.lastActionTime) > 0;
             if (fresh && robot.settledCm <= robot.seuilVide) {
-                robot.groundCheckState = GC_LOOK_UP;
+                // point suivant, ou fini si les trois voient le sol
+                robot.groundCheckState = (++robot.groundPoint < 3) ? GC_START : GC_LOOK_UP;
             } else if (millis() - robot.lastActionTime > 800) {
                 LOG_WARN("GC: vide (ou sol illisible) : %d cm", robot.settledCm);
+                robot.cliffOffsetDeg = TURRET_LOW_ANGLE_IS_LEFT ? robot.turretPanAngle - 90
+                                                                : 90 - robot.turretPanAngle;
                 robot.groundCheckState = GC_START;
                 robot.lastCliffCheckTime = millis();
                 robot.turretTiltAngle = robot.servoNeutralTurret;
                 if (tourelle.isAttached()) tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
                 changeState(robot, CLIFF_DETECTED);
+                setLcdText(robot, "Vide devant !");
             }
             break;
         }
@@ -626,6 +634,16 @@ static bool detectStuck(Robot& robot) {
 //   • Cliff check on a periodic timer
 // ============================================================
 static void handleModeAutonomous(Robot& robot) {
+    // Sans laser, ni obstacles ni vide : pas d'autonomie
+    if (!robot.laserInitialized) {
+        rumble_alert();
+        setLcdText(robot, "Laser en panne");
+        robot.currentNavMode = MANUAL_CONTROL;
+        changeState(robot, IDLE);
+        Arret();
+        return;
+    }
+
     // ----- Cliff periodic check -----
     // Periodically tilt the turret down to verify ground. This runs as a
     // state-machine step that yields back control every tick (non-blocking).
@@ -634,11 +652,16 @@ static void handleModeAutonomous(Robot& robot) {
         robot.currentState != STUCK &&
         robot.currentState != SMART_AVOIDANCE &&
         (!robot.brainEnabled || nav_is_driving()) &&
-        millis() - robot.lastCliffCheckTime > CLIFF_CHECK_INTERVAL_MS)
+        nav_ground_check_due())
     {
+        nav_ground_checked();
+        Arret();                          // on ne roule pas pendant qu'on regarde
+        robot.currentPwmA = 0;
+        robot.currentPwmB = 0;
         robot.lastCliffCheckTime      = millis();
         robot.stateBeforeGroundCheck  = robot.currentState;
         robot.groundCheckState        = GC_START;
+        robot.groundPoint             = 0;
         changeState(robot, CHECKING_GROUND);
         // dispatchMode will catch CHECKING_GROUND on the very next tick
         return;
@@ -651,6 +674,12 @@ static void handleModeAutonomous(Robot& robot) {
             changeState(robot, STUCK);
             return;
         }
+    }
+
+    // ----- Choc sans pare-chocs (accelerometre) -----
+    if (robot.brainEnabled && robot.currentState == MOVING_FORWARD && nav_is_driving() &&
+        detectImpactOrStall(robot)) {
+        nav_bump(robot);
     }
 
     // ----- Main autonomous state dispatch -----
@@ -697,7 +726,7 @@ static void handleModeAutonomous(Robot& robot) {
         case CLIFF_DETECTED:
             if (!robot.actionStarted) {
                 LOG_WARN("AUTO: Cliff! Reversing.");
-                nav_hazard(20);
+                nav_hazard(CLIFF_AHEAD_CM, robot.cliffOffsetDeg);
                 robot.lastActionTime = millis();
                 robot.actionStarted  = true;
             }
@@ -781,7 +810,7 @@ static void handleModeManual(Robot& robot) {
             if (forwardBlocked) {
                 targetA = 0; targetB = 0;
                 Servodirection.write(robot.servoNeutralDir);
-                trigger_rumble(40, 200, 0); // Tactile feedback to pilot
+                rumble_alert(); // Tactile feedback to pilot
                 LOG_DEBUG("MANUAL: Forward blocked by safety.");
             } else {
                 // Differential turn (triggers, or serial M:velocity,turn with non-zero turn)
@@ -920,7 +949,7 @@ void toggleAutonomousMode(Robot& robot) {
         robot.actionStarted = false;
 
         percReset(robot.perc);
-        nav_reset();
+        nav_explore();
 
         // Purge manual consigns
         robot.manualTargetVelocity     = 0;

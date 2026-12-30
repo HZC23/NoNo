@@ -41,6 +41,13 @@ Param pULong(const char* k, unsigned long Robot::* m, float lo, float hi, uint8_
 
 // Pour ajouter un parametre : une ligne ici suffit.
 const Param PARAMS[] = {
+    pInt("CERVEAU",               &Robot::brainEnabled,       0, 1),
+    pInt("CERVEAU_DEMI_LARGEUR",  &Robot::brainHalfWidth,     6, 30),
+    pInt("CERVEAU_VOIE",          &Robot::brainTrack,         8, 40),
+    pInt("CERVEAU_BRAQUAGE",      &Robot::brainSteerMax,    -45, 45),
+    pInt("CERVEAU_BOUSSOLE",      &Robot::brainUseCompass,    0, 1),
+    pInt("TOURELLE_INVERSEE",     &Robot::turretInverted,     0, 1),
+    pULong("SERIE_ARRET_MS",      &Robot::serialFailsafeMs, 500, 60000),
     pInt("VITESSE_MOYENNE",      &Robot::speedAvg,           0, 255),
     pInt("VITESSE_LENTE",        &Robot::speedSlow,          0, 255),
     pInt("VITESSE_ROTATION",     &Robot::speedRotation,      0, 255),

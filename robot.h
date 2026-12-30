@@ -64,7 +64,6 @@ struct Robot {
 
     CommunicationMode activeCommMode = COMM_MODE_SERIAL;
 
-    bool requestMscToggle = false;
 
 
 
@@ -268,7 +267,13 @@ struct Robot {
     uint32_t lastBlockedMs = 0;
     bool     alternateLeft = true;
 
-    bool     brainEnabled = true;   // false : ancien évitement réactif (commande BRAIN:0)
+    int      brainEnabled = 1;      // 0 : ancien évitement réactif
+    int      brainHalfWidth = 12;   // demi-largeur + marge (cm)
+    int      brainTrack = 15;       // voie entre roues (cm)
+    int      brainSteerMax = 30;    // braquage en autonome ; négatif si le servo part à l'envers
+    int      brainUseCompass = 1;
+    int      turretInverted = 0;    // 1 si la tourelle tourne à l'envers
+    unsigned long serialFailsafeMs = 2000;
     bool     mapRequested = false;
     bool     serialDriving = false;
 
@@ -276,6 +281,11 @@ struct Robot {
     int turretPanAngle = 90;
     int turretTiltAngle = 90;
     int turretScanDirection = 1;
+    int turretStickX = 0;       // stick droit (-512..511)
+    int turretStickY = 0;
+    int groundPoint = 0;        // controle du sol : point en cours (devant, puis les deux cotes)
+    int cliffOffsetDeg = 0;     // cote du vide vu (+ = droite)
+    bool turretManual = false;  // vrai : la tourelle reste ou le pilote l'a mise
     unsigned long turretMoveTime;
     unsigned long turretScanDelay;
     unsigned long lastTurretUpdateTime;

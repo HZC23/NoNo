@@ -228,7 +228,7 @@ void controlTask(void* pvParameters) {
                     nav_bump(robot);          // le cerveau mémorise l'obstacle
                 } else if (robot.currentState != EMERGENCY_EVASION && robot.currentState != IDLE &&
                     robot.currentState != SENTRY_MODE && robot.currentState != CALIBRATING_COMPASS) {
-                    trigger_rumble(100, 0, 255);
+                    rumble_alert();
                     robot.stateBeforeEvasion = robot.currentState;
                     robot.evasionState = EVADE_START;
                     changeState(robot, EMERGENCY_EVASION, AVOID_IDLE);
@@ -268,7 +268,7 @@ void controlTask(void* pvParameters) {
                 // 7. State machine dispatch & motor control routing
                 if (robot.motorPowerOn) {
                     // Sécurité : commande série non renouvelée
-                    if (robot.serialDriving && millis() - robot.lastAppCommandTime > SERIAL_FAILSAFE_MS) {
+                    if (robot.serialDriving && millis() - robot.lastAppCommandTime > robot.serialFailsafeMs) {
                         LOG_WARN("Failsafe serie : arret");
                         changeState(robot, IDLE);
                     }
@@ -278,6 +278,13 @@ void controlTask(void* pvParameters) {
             }
 
             nav_odometry(robot);
+            if (robot.compassInitialized && robot.motorPowerOn &&
+                xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
+                compass->readAcc();
+                float ax = compass->a.x, ay = compass->a.y, az = compass->a.z;
+                xSemaphoreGive(i2cMutex);
+                nav_accel_sample(ax, ay, az);
+            }
             xSemaphoreGive(robotMutex);
         }
 
