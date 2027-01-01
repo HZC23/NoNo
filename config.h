@@ -76,6 +76,8 @@
 #define CLIFF_CHECK_DISTANCE_CM 12   // controle du sol tous les 12 cm
 #define CLIFF_AHEAD_CM 30            // du centre du robot au point vise au sol : a MESURER
 #define CLIFF_CHECK_TURN_DEG 30      // et apres avoir change de cap
+#define TURRET_TILT_INVERTED 0       // 1 si le servo haut-bas est monte a l'envers
+#define TURRET_STABILIZE 0           // 1 : tete recalee sur l'accelerometre (tremble en roulant)
 #define ACCEL_ODO_CORRECT 1          // 0 : l'accelerometre mesure sans rien corriger
 #define HOME_TIMEOUT_MS 300000UL     // abandon du retour apres 5 minutes
 #define RUMBLE_ALERT_MS 250
