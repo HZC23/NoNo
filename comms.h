@@ -5,7 +5,6 @@
 #include "fonctions_motrices.h"
 
 // Forward declarations to solve circular dependency
-class MX1508;
 class Tourelle;
 struct Robot;
 
@@ -27,7 +26,6 @@ struct TelemetryData {
     int targetSpeed;
 };
 void sendTelemetry(const TelemetryData& data);
-void sendPeriodicData(Robot& robot);
 
 // Display
 void setLcdText(Robot& robot, const char* text, bool isContinuation = false);

@@ -10,6 +10,9 @@
 #include "fonctions_motrices.h"
 #include "navigation.h"
 #include "config_store.h"
+#include <esp_system.h>
+#include <esp_task_wdt.h>
+#include <esp_idf_version.h>
 
 // --- Global Robot Instance Definition ---
 Robot robot;
@@ -18,8 +21,35 @@ Robot robot;
 void controlTask(void* pvParameters);
 void uiTelemetryTask(void* pvParameters);
 
+// Si la tache moteurs se bloque 5 s, le robot redemarre : STBY retombe, moteurs coupes.
+static void watchdogStart() {
+#if ESP_IDF_VERSION_MAJOR >= 5
+    esp_task_wdt_config_t cfg = {};
+    cfg.timeout_ms = 5000;
+    cfg.idle_core_mask = 1;
+    cfg.trigger_panic = true;
+    if (esp_task_wdt_reconfigure(&cfg) == ESP_ERR_INVALID_STATE) esp_task_wdt_init(&cfg);
+#else
+    esp_task_wdt_init(5, true);
+#endif
+    esp_task_wdt_add(NULL);
+}
+
+// Cause du dernier redemarrage, si ce n'etait pas voulu
+static const char* abnormalReset() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_BROWNOUT: return "Redemarrage :\nchute de tension";
+        case ESP_RST_PANIC:    return "Redemarrage :\nplantage";
+        case ESP_RST_INT_WDT:
+        case ESP_RST_TASK_WDT:
+        case ESP_RST_WDT:      return "Redemarrage :\nblocage";
+        default:               return nullptr;
+    }
+}
+
 // --- SETUP ---
 void setup() {
+    motorsInit();   // en premier : moteurs a l'arret des le demarrage
     Serial.setRxBufferSize(4096); // un bloc cfg: colle d'un coup depasse les 256 octets par defaut
     Serial.begin(SERIAL_BAUD_RATE);
     logger_init(DEBUG_MODE ? LOG_LEVEL_DEBUG : LOG_LEVEL_INFO); // Initialize logger based on DEBUG_MODE
@@ -103,17 +133,15 @@ void setup() {
 
     if (setupSDCard()) {
       robot.sdCardReady = true;
-      loadConfig(robot); 
-      robot.initialSpeedAvg = robot.speedAvg;
-      robot.initialSpeedSlow = robot.speedSlow;
+      loadConfig(robot);
     } else {
-      if (lcdAvailable) {
-        setLcdText(robot, "SD Card Error!");
-      } else {
-        LOG_ERROR("SD Card Error and LCD not available!");
-      }
-      while (true) { delay(100); }
+      // Le robot reste pilotable avec les reglages du programme
+      LOG_ERROR("Carte SD illisible : reglages par defaut");
+      setLcdText(robot, "Pas de carte SD\nReglages defaut");
+      delay(2000);
     }
+    robot.initialSpeedAvg = robot.speedAvg;
+    robot.initialSpeedSlow = robot.speedSlow;
     
     if (robot.activeCommMode == COMM_MODE_XBOX) {
         LOG_INFO("COMM MODE: Xbox Controller (from %s)", commModeFromNVS ? "NVS" : "config DEFAULT_COMM_MODE");
@@ -135,10 +163,11 @@ void setup() {
     sensor_init();
     compass_init(robot);
 
+    vl53->setTimeout(100);   // sans cela un laser absent peut bloquer
     if (!vl53->init()) {
       LOG_ERROR("Failed to detect and initialize VL53L1X sensor!");
-      setLcdText(robot, "Laser Error!");
-      while (1) { delay(100); }
+      setLcdText(robot, "Laser en panne\nManuel seul");
+      delay(2000);
     } else {
       LOG_INFO("VL53L1X sensor initialized.");
       robot.laserInitialized = true;
@@ -181,7 +210,14 @@ void setup() {
     delay(1000);
     digitalWrite(PIN_PHARE, LOW);
 
+    if (const char* why = abnormalReset()) {
+        LOG_WARN("%s", why);
+        setLcdText(robot, why);
+        delay(2500);
+    }
+
     // Create FreeRTOS Tasks
+    led_fx_start_task();
     xTaskCreatePinnedToCore(
         controlTask,
         "ControlTask",
@@ -212,8 +248,10 @@ void loop() {
 void controlTask(void* pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
     const TickType_t xFrequency = pdMS_TO_TICKS(10); // 100Hz (10ms)
+    watchdogStart();
 
     while (true) {
+        esp_task_wdt_reset();
         if (xSemaphoreTake(robotMutex, portMAX_DELAY) == pdTRUE) {
             // 1. Process controller input if Xbox mode is active
             if (robot.activeCommMode == COMM_MODE_XBOX) {
@@ -327,7 +365,7 @@ void uiTelemetryTask(void* pvParameters) {
             }
 
             handleLcdAnimations(robot);
-            led_fx_update(robot);
+            feedback_update(robot);
 
             xSemaphoreGive(robotMutex);
 

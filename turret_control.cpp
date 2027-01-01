@@ -5,16 +5,23 @@
 
 // --- Helper for Turret Pitch Stabilization ---
 void stabilizeTurretTilt(Robot& robot) {
+    if (!TURRET_STABILIZE) {
+        robot.turretTiltAngle = robot.servoNeutralTurret;
+        return;
+    }
     // Use robot.currentPitch already updated in controlTask to avoid redundant I2C reads
     int targetTilt = 90 - (int)(robot.currentPitch * 0.8);
     robot.turretTiltAngle = constrain(targetTilt, 70, 110); // Physical limits of the servo
 }
 
-static int turretStickStep(int value) {
-    if (abs(value) < XBOX_TURRET_DEADZONE) return 0;
-    int step = map(abs(value), XBOX_TURRET_DEADZONE, XBOX_JOYSTICK_MAX, 1, XBOX_TURRET_MAX_STEP);
-    step = constrain(step, 1, XBOX_TURRET_MAX_STEP);
-    return value > 0 ? step : -step;
+// Vitesse en degres par seconde selon l'inclinaison du stick. La courbe au carre
+// donne de la precision pres du centre et de la vivacite en bout de course.
+static float turretStickSpeed(int value) {
+    if (abs(value) < XBOX_TURRET_DEADZONE) return 0.0f;
+    float x = (float)(abs(value) - XBOX_TURRET_DEADZONE) / (XBOX_JOYSTICK_MAX - XBOX_TURRET_DEADZONE);
+    if (x > 1.0f) x = 1.0f;
+    float speed = XBOX_TURRET_MIN_SPEED + (XBOX_TURRET_MAX_SPEED - XBOX_TURRET_MIN_SPEED) * x * x;
+    return value > 0 ? speed : -speed;
 }
 
 // Stick droit, comme une camera. Retourne true tant que le pilote a la main.
@@ -25,19 +32,33 @@ static bool manualTurret(Robot& robot) {
         return false;
     }
 
-    int dx = turretStickStep(robot.turretStickX);
-    int dy = turretStickStep(robot.turretStickY);
+    float dx = turretStickSpeed(robot.turretStickX);
+    float dy = turretStickSpeed(robot.turretStickY);
     if (dx != 0 || dy != 0) {
         robot.turretManual = true;
         if (!tourelle.isAttached()) tourelle.attach();   // detachee a l'arret
     }
     if (!robot.turretManual || !tourelle.isAttached()) return robot.turretManual;
 
-    if (millis() - robot.lastTurretUpdateTime > 30) {
-        robot.lastTurretUpdateTime = millis();
-        robot.turretPanAngle = constrain(robot.turretPanAngle + (TURRET_LOW_ANGLE_IS_LEFT ? dx : -dx), 30, 150);
-        // stick vers le haut = valeur negative = angle plus petit (ANGLE_SOL est grand)
-        robot.turretTiltAngle = constrain(robot.turretTiltAngle + dy, 70, 140);
+    uint32_t now = millis();
+    uint32_t elapsed = now - robot.lastTurretUpdateTime;
+    if (elapsed >= 15) {
+        robot.lastTurretUpdateTime = now;
+        float dt = min(elapsed, (uint32_t)20) / 1000.0f;   // pas de saut apres une pause
+
+        // Positions fines : a basse vitesse on avance de moins d'un degre par pas.
+        // Recalees si un autre code a deplace la tourelle.
+        static float pan = 90.0f, tilt = 90.0f;
+        if (lroundf(pan) != robot.turretPanAngle) pan = robot.turretPanAngle;
+        if (lroundf(tilt) != robot.turretTiltAngle) tilt = robot.turretTiltAngle;
+
+        pan = constrain(pan + (TURRET_LOW_ANGLE_IS_LEFT ? dx : -dx) * dt, 30.0f, 150.0f);
+        // Stick haut/bas : pousser vers le haut (dy < 0) augmente l'angle, donc baisse la tete.
+        // Remplacer "- dy" par "+ dy" pour le sens contraire.
+        tilt = constrain(tilt - dy * dt, 70.0f, (float)robot.servoAngleGround);   // ANGLE_SOL
+
+        robot.turretPanAngle = lroundf(pan);
+        robot.turretTiltAngle = lroundf(tilt);
         tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
     }
     return true;
@@ -49,6 +70,18 @@ void updateTurret(Robot& robot) {
 
     // 1. Guard: Check if servos are attached
     if (!tourelle.isAttached()) {
+        return;
+    }
+
+    // Surveillance du sol en roulant : elle a la tete, sans limite de cadence
+    if (gwActive(robot.ground, millis()) &&
+        (robot.currentState == MOVING_FORWARD || robot.currentState == MAINTAIN_HEADING ||
+         robot.currentState == FOLLOW_HEADING || robot.currentState == MANUAL_COMMAND_MODE)) {
+        int offset = gwPan(robot.ground) - 90;
+        robot.turretPanAngle = 90 + (TURRET_LOW_ANGLE_IS_LEFT ? offset : -offset);
+        robot.turretTiltAngle = gwDown(robot.ground) ? robot.servoAngleGround : robot.servoNeutralTurret;
+        if (!tourelle.isAttached()) tourelle.attach();
+        tourelle.write(robot.turretPanAngle, robot.turretTiltAngle);
         return;
     }
 
@@ -144,9 +177,3 @@ void updateTurret(Robot& robot) {
     }
 }
 
-void syncTurretWithSteering(int steeringAngle) {
-    // Deprecated in favor of internal updateTurret logic for consistency,
-    // but kept for compatibility if needed.
-    int headAngle = 90 + (steeringAngle - 90) * 1.2;
-    tourelle.write(constrain(headAngle, 30, 150), 90);
-}

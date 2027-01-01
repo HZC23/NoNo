@@ -5,7 +5,7 @@
 #include <Wire.h>
 #include <SPI.h>
 #include <SdFat.h>
-#include <FS_MX1508.h>
+#include "motor_driver.h"
 #include <Esp32Servo.h>
 #include <LSM303.h>
 #include <VL53L1X.h>
@@ -30,8 +30,6 @@ public:
     void attach();
     void detach();
     void write(int angleH, int angleV);
-    int getAngleHorizontal();
-    int getAngleVertical();
     bool isAttached() const { return attached; }  // Check if servos are attached
 };
 
@@ -54,8 +52,8 @@ void IRAM_ATTR onEcho();
 
 
 // --- HARDWARE OBJECTS (EXTERN) ---
-extern MX1508 motorA;
-extern MX1508 motorB;
+extern Tb6612Motor motorA;
+extern Tb6612Motor motorB;
 extern Servo Servodirection;
 extern Tourelle tourelle;
 extern LSM303 *compass;
@@ -92,7 +90,6 @@ bool detectImpactOrStall(Robot& robot);
 // LED FX
 void led_fx_init();
 void led_fx_startup_test();
-void led_fx_update(const Robot& robot);
 void led_fx_set_all(uint8_t r, uint8_t g, uint8_t b);
 void led_fx_off();
 void led_fx_command(const char* arg); // "test", "auto" ou "R,G,B"
@@ -103,7 +100,6 @@ bool setupSDCard();
 bool getRandomJokeFromSD(Robot& robot, const char* filename, char* buffer, size_t bufferSize,
                          bool (*fits)(const char*));
 bool loadConfig(Robot& robot);
-SdFat* get_sd_card();
 
 // Sensor Task
 void sensor_init();
@@ -111,14 +107,18 @@ void updateMotorSwitch(Robot& robot);
 void sensor_update_task(Robot& robot);
 void perception_update(Robot& robot);
 
+// LED : tache d'affichage, a lancer a la fin de setup()
+void led_fx_start_task();
+
+// Retours sonores, LCD et manette (feedback.cpp)
+void feedback_update(Robot& robot);
+
 // Headlight Control
 void headlightOn();
 void headlightOff();
 
 // Turret Control
 void updateTurret(Robot& robot);
-void syncTurretWithSteering(int steeringAngle);
-int setAckermannAngle(Robot& robot);
 
 // LCD availability flag
 extern bool lcdAvailable;

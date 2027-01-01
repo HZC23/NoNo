@@ -1,25 +1,27 @@
-# NeoPixels
+# Les 4 LED du robot
 
-Le firmware contrôle quatre NeoPixels sur GPIO 48. Les effets automatiques sont rafraîchis au plus toutes les 40 ms dans [`led_fx.cpp`](../../led_fx.cpp).
+Rafraîchies 50 fois par seconde par une tâche dédiée (`led_fx.cpp`, couleurs calculées dans `led_logic.cpp`).
 
-## Priorités automatiques
+## Alertes (les 4 LED), par priorité
 
-| Condition | Effet |
+| Signal | Sens |
 |---|---|
-| `EMERGENCY_EVASION` ou robot bloqué confirmé | Les quatre LEDs clignotent blanc/rouge. |
-| `CLIFF_DETECTED` | Les quatre clignotent orange/éteint. |
-| `CALIBRATING_COMPASS` | Arc-en-ciel tournant. |
-| `OBSTACLE_AVOIDANCE` ou `SMART_AVOIDANCE` | Scanner rouge sur les quatre LEDs. |
+| Rouge clignotant lent | Batterie vide |
+| Blanc / rouge rapide | Choc ou robot bloqué |
+| Orange clignotant | Vide devant |
+| Rouge / bleu alternés | Alarme de sentinelle |
+| Arc-en-ciel | Calibration de la boussole |
+| Jauge cyan (1,5 s) | Vitesse réglée à la croix |
+| Point rouge qui balaie | Évitement d'obstacle |
+| Point cyan lent / orange rapide | Sentinelle en veille / en suivi |
 
-## Affichage standard
+## En temps normal
 
-| LED | Indication |
-|---:|---|
-| 0 | Battement vert; rouge clignotant si batterie critique ou blocage; orange clignotant à l'état falaise. |
-| 1 | Bleu en contrôle manuel, violet en contrôle autonome. Le mode sentinelle sélectionne le contrôle manuel, donc cette LED reste bleue. |
-| 2 | Vert batterie normale, orange batterie faible, rouge clignotant batterie critique. |
-| 3 | Vert déplacement avant/suivi de cap; rouge recul; jaune virage; bleu scan/attente tourelle; éteint au repos ou pour les autres états. Blanc clignotant si obstacle très proche. |
+| LED | Rôle | Couleurs |
+|---|---|---|
+| 1 | Système | vert qui respire : tout va bien ; bleu qui respire : manette absente ; jaune clignotant : moteurs coupés ; magenta clignotant : laser en panne |
+| 2 | Mode | bleu : manuel ; violet : autonome |
+| 3 | Batterie | vert → jaune → orange ; orange clignotant : faible |
+| 4 | Activité | vert : avance ; rouge : recule ; jaune : pivote ; blanc clignotant : obstacle ; cyan : regarde le sol ; blanc faible : phare allumé |
 
-## Test et commande manuelle
-
-Depuis le port série : `led:test` affiche successivement rouge, vert et bleu, LED par LED; `led:255,0,0` force une couleur sur toute la bande; `led:auto` revient aux effets du robot. Une commande manuelle reste prioritaire jusqu'à `led:auto`.
+Commandes série : `led:test`, `led:R,G,B`, `led:auto`.

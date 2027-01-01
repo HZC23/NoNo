@@ -64,6 +64,3 @@ bool getRandomJokeFromSD(Robot& robot, const char* filename, char* buffer, size_
     return eligible > 0;
 }
 
-SdFat* get_sd_card() {
-    return &sd;
-}

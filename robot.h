@@ -1,6 +1,7 @@
 #ifndef ROBOT_H
 #define ROBOT_H
 
+#include "ground_watch.h"
 #include <Arduino.h>
 #include "config.h"
 #include "perception.h"
@@ -77,7 +78,6 @@ struct Robot {
 
     unsigned long turretMoveStartTime = 0;
 
-    RobotState nextStateAfterTurretMove = IDLE;
 
 
 
@@ -105,15 +105,12 @@ struct Robot {
 
     float turnTolerance; // Default turn tolerance, loaded from config
 
-    float KpHeading; // Default Kp for heading, loaded from config
 
-    int speedRotationMax; // Max rotation speed, loaded from config
 
     bool hasReculed = false;
 
     bool controlInverted = true; // Flag for control inversion
 
-    bool hasTurned = false;
 
     // isStuckConfirmed: Flag set to true when the robot detects it is physically stuck (e.g., against a wall)
 
@@ -121,13 +118,10 @@ struct Robot {
 
     bool isStuckConfirmed = false;
 
-    // currentSteeringBias: Stores the current steering angle relative to center (e.g., -30 to +30 degrees).
 
     //                      Used by power steering to provide more power during sharp turns.
 
-    int currentSteeringBias;
 
-    float pivotAngleThreshold;
 
 
 
@@ -139,9 +133,7 @@ struct Robot {
 
     float accelRate;
 
-    float diffStrength;
 
-    float fwdDiffCoeff;
 
     float currentPwmA = 0;
 
@@ -171,7 +163,6 @@ struct Robot {
 
     int servoDirMax;
 
-    int servoAngleHeadDown;
 
     int servoAngleGround;
 
@@ -206,7 +197,6 @@ struct Robot {
 
     unsigned long laserInterMeasurementPeriod;
 
-    int maxUltrasonicDistance;
 
 
 
@@ -246,13 +236,11 @@ struct Robot {
 
     int currentScanAngleH;
 
-    int currentScanAngleV = 90;
 
     unsigned long lastScanTime;
 
 
 
-    float anglePenaltyFactor;
 
 
 
@@ -272,6 +260,15 @@ struct Robot {
     int      brainTrack = 15;       // voie entre roues (cm)
     int      brainSteerMax = 30;    // braquage en autonome ; négatif si le servo part à l'envers
     int      brainUseCompass = 1;
+    int      ledBrightness = 100;   // cfg:LUMINOSITE_LED
+    int      soundsEnabled = 1;     // cfg:SONS
+    int      batteryPercent = 100;  // mis a jour par updateBatteryStatus()
+    uint32_t speedGaugeUntil = 0;   // jauge de vitesse sur les LED
+    bool     laserStale = false;    // plus aucune mesure depuis 2 s
+    int      groundAuto = 1;        // cfg:SOL_EN_ROULANT
+    int      groundManual = 1;      // cfg:SOL_EN_MANUEL
+    int      groundSpeed = 160;     // cfg:VITESSE_SOL, vitesse maximale en surveillant le sol
+    GroundWatch ground;
     int      turretInverted = 0;    // 1 si la tourelle tourne à l'envers
     unsigned long serialFailsafeMs = 2000;
     bool     mapRequested = false;
@@ -286,7 +283,6 @@ struct Robot {
     int groundPoint = 0;        // controle du sol : point en cours (devant, puis les deux cotes)
     int cliffOffsetDeg = 0;     // cote du vide vu (+ = droite)
     bool turretManual = false;  // vrai : la tourelle reste ou le pilote l'a mise
-    unsigned long turretMoveTime;
     unsigned long turretScanDelay;
     unsigned long lastTurretUpdateTime;
 

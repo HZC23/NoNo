@@ -19,7 +19,6 @@ extern LogLevel currentLogLevel;
 
 // 3. Function Prototypes
 void logger_init(LogLevel initialLevel = LOG_LEVEL_INFO);
-void setLogLevel(LogLevel level);
 const char* levelToString(LogLevel level);
 const char* stateToString(RobotState state);
 

@@ -1,24 +1,17 @@
 #include "hardware.h"
 #include "robot.h"
 #include "logger.h"
-#include <math.h>
+#include "comms.h"
+#include "battery_utils.h"
+#include "led_logic.h"
 
-// Color Constants
-const uint32_t COLOR_OFF = 0;
-const uint32_t COLOR_RED = pixels.Color(255, 0, 0);
-const uint32_t COLOR_GREEN = pixels.Color(0, 255, 0);
-const uint32_t COLOR_BLUE = pixels.Color(0, 0, 255);
-const uint32_t COLOR_YELLOW = pixels.Color(255, 255, 0);
-const uint32_t COLOR_ORANGE = pixels.Color(255, 100, 0);
-const uint32_t COLOR_WHITE = pixels.Color(255, 255, 255);
-const uint32_t COLOR_PURPLE = pixels.Color(128, 0, 128);
-const uint32_t COLOR_CYAN = pixels.Color(0, 255, 255);
-const uint32_t COLOR_MAGENTA = pixels.Color(255, 0, 255);
-
-// Internal state for animations
-static unsigned long last_anim_tick = 0;
-static int scanner_pos = 0;
-static int scanner_dir = 1;
+static const uint32_t COLOR_RED    = Adafruit_NeoPixel::Color(255, 0, 0);
+static const uint32_t COLOR_GREEN  = Adafruit_NeoPixel::Color(0, 255, 0);
+static const uint32_t COLOR_BLUE   = Adafruit_NeoPixel::Color(0, 0, 255);
+static const uint32_t COLOR_ORANGE = Adafruit_NeoPixel::Color(255, 100, 0);
+static const uint32_t COLOR_WHITE  = Adafruit_NeoPixel::Color(255, 255, 255);
+static const uint32_t COLOR_PURPLE = Adafruit_NeoPixel::Color(128, 0, 128);
+static const uint32_t COLOR_OFF    = 0;
 
 void led_fx_init() {
     LOG_INFO("LED FX: Starting NeoPixel initialization on pin %d with %d LEDs", NEOPIXEL_PIN, NEOPIXEL_COUNT);
@@ -41,118 +34,10 @@ void led_fx_set_all(uint8_t r, uint8_t g, uint8_t b) {
     pixels.show();
 }
 
-// --- Animation Helpers ---
-
-void effect_breathing(int led_idx, uint32_t base_color, float speed = 2000.0) {
-    float breath = (sin(millis() / speed * 2 * PI) + 1) / 2;
-    uint8_t r = (base_color >> 16) & 0xFF;
-    uint8_t g = (base_color >> 8) & 0xFF;
-    uint8_t b = base_color & 0xFF;
-    pixels.setPixelColor(led_idx, pixels.Color(r * breath, g * breath, b * breath));
-}
-
-void effect_flashing(int led_idx, uint32_t color1, uint32_t color2, int period) {
-    uint32_t color = (millis() % period < period / 2) ? color1 : color2;
-    pixels.setPixelColor(led_idx, color);
-}
-
-void effect_scanner_all(uint32_t color, int speed_ms) {
-    if (millis() - last_anim_tick > speed_ms) {
-        scanner_pos += scanner_dir;
-        if (scanner_pos >= NEOPIXEL_COUNT - 1 || scanner_pos <= 0) {
-            scanner_dir *= -1;
-        }
-        last_anim_tick = millis();
-    }
-    pixels.clear();
-    pixels.setPixelColor(scanner_pos, color);
-}
-
-void effect_rainbow_all() {
-    for(int i=0; i<NEOPIXEL_COUNT; i++) {
-        uint16_t hue = (((i * 65536 / NEOPIXEL_COUNT) + (millis()/10)) % 65536);
+static void effect_rainbow_all() {
+    for (int i = 0; i < NEOPIXEL_COUNT; i++) {
+        uint16_t hue = ((i * 65536 / NEOPIXEL_COUNT) + (millis() * 40)) % 65536;
         pixels.setPixelColor(i, pixels.gamma32(pixels.ColorHSV(hue, 255, 255)));
-    }
-}
-
-// --- Individual LED Handlers ---
-
-// LED 0: System Heartbeat / Global Status
-void update_led_system(const Robot& robot) {
-    if (robot.batteryIsCritical || robot.isStuckConfirmed) {
-        effect_flashing(0, COLOR_RED, COLOR_OFF, 200);
-    } else if (robot.currentState == CLIFF_DETECTED) {
-        effect_flashing(0, COLOR_ORANGE, COLOR_OFF, 400);
-    } else {
-        // Heartbeat green
-        effect_breathing(0, COLOR_GREEN, 3000.0);
-    }
-}
-
-// LED 1: Navigation Mode
-void update_led_mode(const Robot& robot) {
-    switch (robot.currentNavMode) {
-        case MANUAL_CONTROL:
-            pixels.setPixelColor(1, COLOR_BLUE);
-            break;
-        case AUTONOMOUS_CONTROL:
-            if (robot.currentState == SENTRY_MODE) {
-                pixels.setPixelColor(1, COLOR_CYAN);
-            } else {
-                pixels.setPixelColor(1, COLOR_PURPLE);
-            }
-            break;
-        default:
-            pixels.setPixelColor(1, COLOR_OFF);
-            break;
-    }
-}
-
-// LED 2: Battery Status
-void update_led_battery(const Robot& robot) {
-    if (robot.batteryIsCritical) {
-        effect_flashing(2, COLOR_RED, COLOR_OFF, 400);
-    } else if (robot.batteryIsLow) {
-        pixels.setPixelColor(2, COLOR_ORANGE);
-    } else {
-        pixels.setPixelColor(2, COLOR_GREEN);
-    }
-}
-
-// LED 3: Activity / Movement / Sensors
-void update_led_activity(const Robot& robot) {
-    // Flash white if an obstacle is very close
-    if (robot.obstacleDetectedByLaser || (robot.dusm > 0 && robot.dusm < 15)) {
-        effect_flashing(3, COLOR_WHITE, COLOR_OFF, 200);
-        return;
-    }
-
-    switch (robot.currentState) {
-        case IDLE:
-            pixels.setPixelColor(3, COLOR_OFF);
-            break;
-        case MOVING_FORWARD:
-        case FOLLOW_HEADING:
-        case MAINTAIN_HEADING:
-        case SMART_AVOIDANCE:
-            pixels.setPixelColor(3, COLOR_GREEN);
-            break;
-        case MOVING_BACKWARD:
-        case BACKING_UP_OBSTACLE:
-            pixels.setPixelColor(3, COLOR_RED);
-            break;
-        case TURNING_LEFT:
-        case TURNING_RIGHT:
-        case SMART_TURNING:
-            pixels.setPixelColor(3, COLOR_YELLOW);
-            break;
-        case SCANNING_FOR_PATH:
-        case WAITING_FOR_TURRET:
-            pixels.setPixelColor(3, COLOR_BLUE);
-            break;
-        default:
-            pixels.setPixelColor(3, COLOR_OFF);
-            break;
     }
 }
 
@@ -202,185 +87,75 @@ static void led_fx_draw_override() {
             pixels.setPixelColor(step / 3, colors[step % 3]);
         }
     }
-    pixels.show();
 }
 
-// --- Main Update Function ---
+// --- Tache d'affichage (50 images par seconde) ---
 
-void led_fx_update(const Robot& robot) {
-    static unsigned long last_update = 0;
-    const int update_interval = 40; 
+extern Robot robot;
 
-    if (millis() - last_update < update_interval) {
-        return;
-    }
-    last_update = millis();
-
-    if (ledOverride != LED_AUTO) {
-        led_fx_draw_override();
-        return;
-    }
-
-    // 1. Check for High-Priority Global Events (Full LED Combinations)
-    
-    // Priority 1: Emergency / Impact / Stuck
-    if (robot.currentState == EMERGENCY_EVASION || robot.isStuckConfirmed) {
-        uint32_t flash_color = (millis() % 200 < 100) ? COLOR_WHITE : COLOR_RED;
-        for(int i=0; i<NEOPIXEL_COUNT; i++) pixels.setPixelColor(i, flash_color);
-        pixels.show();
-        return;
-    }
-    
-    // Priority 2: Cliff detected
-    if (robot.currentState == CLIFF_DETECTED) {
-        uint32_t flash_color = (millis() % 400 < 200) ? COLOR_ORANGE : COLOR_OFF;
-        for(int i=0; i<NEOPIXEL_COUNT; i++) pixels.setPixelColor(i, flash_color);
-        pixels.show();
-        return;
-    }
-
-    // Priority 3: Calibration
-    if (robot.currentState == CALIBRATING_COMPASS) {
-        effect_rainbow_all();
-        pixels.show();
-        return;
-    }
-
-    // Priority 4: Obstacle Avoidance Scan
-    if (robot.currentState == OBSTACLE_AVOIDANCE || robot.currentState == SMART_AVOIDANCE) {
-        effect_scanner_all(COLOR_RED, 80);
-        pixels.show();
-        return;
-    }
-
-    // 2. Standard Mode: Individual LED roles
-    pixels.clear();
-    update_led_system(robot);
-    update_led_mode(robot);
-    update_led_battery(robot);
-    update_led_activity(robot);
-    
-    pixels.show();
+static void readRobot(LedInput& in) {
+    // Si le mutex est pris, on garde l'image precedente : l'animation continue
+    if (xSemaphoreTake(robotMutex, pdMS_TO_TICKS(5)) != pdTRUE) return;
+    in.state           = robot.currentState;
+    in.autonomous      = robot.currentNavMode == AUTONOMOUS_CONTROL;
+    in.batteryCritical = robot.batteryIsCritical;
+    in.batteryLow      = robot.batteryIsLow;
+    in.batteryPercent  = robot.batteryPercent;
+    in.stuck           = robot.isStuckConfirmed;
+    in.motorPower      = robot.motorPowerOn;
+    in.gamepadMissing  = robot.activeCommMode == COMM_MODE_XBOX && !xboxController.isConnected();
+    in.laserFault      = !robot.laserInitialized || robot.laserStale;
+    in.obstacle        = robot.obstacleDetectedByLaser || (robot.dusm > 0 && robot.dusm < 15);
+    in.headlight       = robot.headlightOn;
+    in.sentryTracking  = robot.sentryState == SENTRY_TRACKING;
+    in.sentryAlarm     = robot.currentState == SENTRY_MODE && robot.sentryState == SENTRY_ALARM;
+    in.pwmA            = (int)robot.currentPwmA;
+    in.pwmB            = (int)robot.currentPwmB;
+    in.showSpeed       = (int32_t)(robot.speedGaugeUntil - millis()) > 0;
+    in.speed           = robot.targetSpeed;
+    xSemaphoreGive(robotMutex);
 }
 
-// ============================================================
-// STARTUP LED TEST — Non-blocking state machine
-//
-// Call led_fx_startup_test_tick() every loop tick from setup().
-// Returns true once the sequence is complete, allowing setup()
-// to proceed without calling delay() at all.
-// ============================================================
-static uint8_t  startupStep      = 0;
-static uint32_t startupStepStart = 0;
+static void ledTask(void*) {
+    LedInput in;
+    LedColor frame[NEOPIXEL_COUNT];
+    uint32_t shown[NEOPIXEL_COUNT] = {0};
+    uint32_t lastShow = 0;
+    int brightness = -1;
+    TickType_t wake = xTaskGetTickCount();
 
-bool led_fx_startup_test_tick() {
-    unsigned long now = millis();
+    while (true) {
+        readRobot(in);
 
-    switch (startupStep) {
-        // Step 0: Mode LED test — BLUE
-        case 0:
-            pixels.clear();
-            pixels.setPixelColor(1, COLOR_BLUE);
+        bool changed = false;
+        if (robot.ledBrightness != brightness) {
+            brightness = robot.ledBrightness;
+            pixels.setBrightness(brightness);
+            changed = true;
+        }
+
+        if (ledOverride != LED_AUTO) {
+            led_fx_draw_override();
+        } else {
+            ledRender(in, millis(), frame);
+            for (int i = 0; i < NEOPIXEL_COUNT; i++) {
+                pixels.setPixelColor(i, pixels.Color(frame[i].r, frame[i].g, frame[i].b));
+            }
+        }
+        for (int i = 0; i < NEOPIXEL_COUNT; i++) {
+            if (pixels.getPixelColor(i) != shown[i]) { shown[i] = pixels.getPixelColor(i); changed = true; }
+        }
+        // N'envoie que si l'image change ; rappel chaque seconde contre les parasites
+        if (changed || millis() - lastShow > 1000) {
             pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 1:
-            if (now - startupStepStart >= 300) startupStep++;
-            break;
-
-        // Step 2: Mode LED test — PURPLE
-        case 2:
-            pixels.clear();
-            pixels.setPixelColor(1, COLOR_PURPLE);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 3:
-            if (now - startupStepStart >= 300) startupStep++;
-            break;
-
-        // Step 4: Battery LED RED
-        case 4:
-            pixels.clear();
-            pixels.setPixelColor(2, COLOR_RED);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 5:
-            if (now - startupStepStart >= 200) startupStep++;
-            break;
-
-        // Step 6: Battery LED ORANGE
-        case 6:
-            pixels.setPixelColor(2, COLOR_ORANGE);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 7:
-            if (now - startupStepStart >= 200) startupStep++;
-            break;
-
-        // Step 8: Battery LED GREEN
-        case 8:
-            pixels.setPixelColor(2, COLOR_GREEN);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 9:
-            if (now - startupStepStart >= 200) startupStep++;
-            break;
-
-        // Step 10: Activity LED — three blinks
-        case 10:
-            pixels.clear();
-            pixels.setPixelColor(3, COLOR_WHITE);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 11:
-            if (now - startupStepStart >= 80) { startupStep++; }
-            break;
-        case 12:
-            pixels.setPixelColor(3, COLOR_OFF);
-            pixels.show();
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 13:
-            if (now - startupStepStart >= 80) { startupStep = 10; startupStep = 14; } // only 1 pulse for speed
-            break;
-        case 14:
-            if (now - startupStepStart >= 80) startupStep++;
-            break;
-
-        // Step 15: Rainbow sweep for 800 ms
-        case 15:
-            startupStepStart = now;
-            startupStep++;
-            break;
-        case 16:
-            effect_rainbow_all();
-            pixels.show();
-            if (now - startupStepStart >= 800) startupStep++;
-            break;
-
-        // Step 17: Done — clear LEDs
-        case 17:
-            led_fx_off();
-            LOG_INFO("LED FX: Startup sequence complete (non-blocking).");
-            startupStep++;   // Advance past the final state
-            return true;     // Signal: done
-
-        default:
-            return true;     // Already finished
+            lastShow = millis();
+        }
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
     }
-    return false; // Still running
+}
+
+void led_fx_start_task() {
+    xTaskCreatePinnedToCore(ledTask, "LedTask", 4096, NULL, 2, NULL, 0);
 }
 
 // Legacy blocking version (only call from setup BEFORE tasks start)
