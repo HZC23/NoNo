@@ -11,9 +11,8 @@
 
 
 // --- HARDWARE OBJECTS DEFINITIONS ---
-// Use FAST_DECAY so idle/0 PWM keeps both H-bridge inputs LOW (0) instead of HIGH (255)
-MX1508 motorA(AIN1, AIN2, FAST_DECAY);
-MX1508 motorB(BIN1, BIN2, FAST_DECAY);
+Tb6612Motor motorA(AIN1, AIN2, PWMA);
+Tb6612Motor motorB(BIN1, BIN2, PWMB);
 Servo Servodirection;
 Tourelle tourelle(PINTOURELLE_H, PINTOURELLE_V);
 LSM303 *compass;
@@ -96,17 +95,9 @@ void Tourelle::detach() {
 
 void Tourelle::write(int angleH, int angleV) {
     servoH.write(angleH);
-    servoV.write(angleV);
+    // Partout dans le code, un angle plus grand que 90 regarde vers le bas
+    servoV.write(TURRET_TILT_INVERTED ? 180 - angleV : angleV);
 }
-
-int Tourelle::getAngleHorizontal() {
-    return servoH.read();
-}
-
-int Tourelle::getAngleVertical() {
-    return servoV.read();
-}
-
 
 // --- BUZZER ---
 // Pas de tone() : il prend le canal PWM 0, celui du servo de direction.
@@ -261,6 +252,15 @@ void updateBatteryStatus(Robot& robot) {
   static bool is_critical_pending = false;
   
   int batteryLevel = readBatteryPercentage();
+  robot.batteryPercent = batteryLevel;
+  // "Faible" : 5 s sous le seuil moteurs au repos, ou 8 s sous 5 % en roulant
+  static unsigned long low_since = 0, moved_at = 0, empty_since = 0;
+  if (robot.currentPwmA != 0 || robot.currentPwmB != 0) moved_at = millis();
+  bool resting = millis() - moved_at > 2000;          // le temps que la tension remonte
+  if (!resting || batteryLevel >= LOW_BATTERY_THRESHOLD) low_since = 0;
+  else if (low_since == 0) low_since = millis() | 1;
+  if (batteryLevel >= 5) empty_since = 0;
+  else if (empty_since == 0) empty_since = millis() | 1;
 
   // --- Critical Battery Check with Hysteresis ---
   if (batteryLevel < CRITICAL_BATTERY_LEVEL) {
@@ -292,7 +292,8 @@ void updateBatteryStatus(Robot& robot) {
     }
   } 
   else {
-    if (batteryLevel < LOW_BATTERY_THRESHOLD) {
+    if ((low_since != 0 && millis() - low_since > 5000) ||
+        (empty_since != 0 && millis() - empty_since > 8000)) {
       if (!robot.batteryIsLow) {
         LOG_INFO("Batterie faible. Vitesse reduite.");
         robot.speedAvg = robot.speedSlow; 

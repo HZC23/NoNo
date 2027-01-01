@@ -47,32 +47,33 @@ const Param PARAMS[] = {
     pInt("CERVEAU_BRAQUAGE",      &Robot::brainSteerMax,    -45, 45),
     pInt("CERVEAU_BOUSSOLE",      &Robot::brainUseCompass,    0, 1),
     pInt("TOURELLE_INVERSEE",     &Robot::turretInverted,     0, 1),
+    pInt("LUMINOSITE_LED",        &Robot::ledBrightness,      5, 255),
+    pInt("SOL_EN_ROULANT",        &Robot::groundAuto,         0, 1),
+    pInt("SOL_EN_MANUEL",         &Robot::groundManual,       0, 1),
+    pInt("VITESSE_SOL",           &Robot::groundSpeed,        60, 255),
+    pInt("LOG_AUTO",              &Robot::autoLog,            0, 1),
+    pInt("MOTEURS_PERMUTES",      &Robot::swapMotors,         0, 1, NOTE_REBOOT),
+    pInt("BOUSSOLE_MIROIR",       &Robot::compassMirrored,    0, 1),
+    pInt("SONS",                  &Robot::soundsEnabled,      0, 1),
     pULong("SERIE_ARRET_MS",      &Robot::serialFailsafeMs, 500, 60000),
     pInt("VITESSE_MOYENNE",      &Robot::speedAvg,           0, 255),
     pInt("VITESSE_LENTE",        &Robot::speedSlow,          0, 255),
     pInt("VITESSE_ROTATION",     &Robot::speedRotation,      0, 255),
-    pInt("VITESSE_ROTATION_MAX", &Robot::speedRotationMax,   0, 255, NOTE_UNUSED),
     pInt("MIN_SPEED_TO_MOVE",    &Robot::minSpeedToMove,     0, 255),
     pInt("NEUTRE_DIRECTION",     &Robot::servoNeutralDir,    0, 180),
     pInt("NEUTRE_TOURELLE",      &Robot::servoNeutralTurret, 0, 180),
     pInt("SERVO_DIR_MIN",        &Robot::servoDirMin,        0, 180),
     pInt("SERVO_DIR_MAX",        &Robot::servoDirMax,        0, 180),
-    pInt("ANGLE_TETE_BASSE",     &Robot::servoAngleHeadDown, 0, 180, NOTE_UNUSED),
-    pInt("ANGLE_SOL",            &Robot::servoAngleGround,   0, 180),
+    pInt("ANGLE_SOL",            &Robot::servoAngleGround,  90, 170),
     pULong("AVOID_BACKUP_DURATION_MS", &Robot::avoidBackupDuration, 0, 10000),
     pInt("MIN_DIST_FOR_VALID_PATH",    &Robot::minDistForValidPath, 0, 400),
-    pULong("TURRET_MOVE_TIME_MS",      &Robot::turretMoveTime,      0, 5000, NOTE_UNUSED),
     pInt("SEUIL_VIDE",                 &Robot::seuilVide,           0, 400),
     pULong("VL53L1X_TIMING_BUDGET_US", &Robot::laserTimingBudget,   33000, 1000000, NOTE_REBOOT),
     pULong("VL53L1X_INTER_MEASUREMENT_PERIOD_MS", &Robot::laserInterMeasurementPeriod, 33, 5000, NOTE_REBOOT),
     pULong("INITIAL_AUTONOMOUS_DELAY_MS", &Robot::initialAutonomousDelay, 0, 60000),
     pFloat("TOLERANCE_VIRAGE",        &Robot::turnTolerance,       0, 45),
-    pFloat("KP_HEADING",              &Robot::KpHeading,           0, 20, NOTE_UNUSED),
     pFloat("CALIBRATION_MOTEUR_B",    &Robot::motorBCalibration,   0, 2),
-    pFloat("SEUIL_BASCULE_DIRECTION", &Robot::pivotAngleThreshold, 0, 180, NOTE_UNUSED),
     pFloat("ACCEL_RATE",              &Robot::accelRate,           0.01f, 1),
-    pFloat("DIFF_STRENGTH",           &Robot::diffStrength,        0, 5, NOTE_UNUSED),
-    pFloat("FWD_DIFF_COEFF",          &Robot::fwdDiffCoeff,        0, 5, NOTE_UNUSED),
 };
 const int PARAM_COUNT = sizeof(PARAMS) / sizeof(PARAMS[0]);
 
@@ -460,6 +461,10 @@ bool configHandleSerialLine(const char* line, bool truncated) {
 }
 
 // ---------------- Chargement ----------------
+
+void configForEach(const Robot& robot, void (*fn)(const char* key, float value)) {
+    for (int k = 0; k < PARAM_COUNT; k++) fn(PARAMS[k].key, currentValue(robot, PARAMS[k]));
+}
 
 bool loadConfig(Robot& robot) {
     if (!robot.sdCardReady) {

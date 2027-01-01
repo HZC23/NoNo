@@ -4,6 +4,7 @@
 #include "lcd_text.h"
 #include "config.h"
 #include <cstring>
+#include <Wire.h>
 
 namespace {
 
@@ -35,6 +36,20 @@ const Glyph* findGlyph(uint8_t code) {
         if (g.code == code) return &g;
     }
     return nullptr;
+}
+
+// Remplace lcd.customSymbol(), qui envoie les 8 lignes d'un coup : a 400 kHz le
+// controleur n'a probablement pas le temps de toutes les enregistrer.
+void loadGlyph(DFRobot_RGBLCD1602& lcd, uint8_t slot, const uint8_t* rows) {
+    Wire.beginTransmission((uint8_t)0x3E);   // adresse texte du LCD
+    Wire.write((uint8_t)0x80);               // ce qui suit est une commande
+    Wire.write((uint8_t)(0x40 | (slot << 3)));   // memoire des caracteres perso
+    Wire.endTransmission();
+    delayMicroseconds(50);
+    for (int i = 0; i < 8; i++) {
+        lcd.write(rows[i]);                  // un octet par transmission
+        delayMicroseconds(50);
+    }
 }
 
 bool isContinuationByte(uint8_t b) { return (b & 0xC0) == 0x80; }
@@ -117,9 +132,7 @@ void lcdRender(DFRobot_RGBLCD1602& lcd, const char* line1, const char* line2) {
     // 2. Chargement des caracteres personnalises
     lcd.clear();
     for (int s = 0; s < used; s++) {
-        uint8_t rows[8];
-        memcpy(rows, findGlyph(slots[s])->rows, sizeof(rows));
-        lcd.customSymbol(s, rows);
+        loadGlyph(lcd, s, findGlyph(slots[s])->rows);
     }
 
     // 3. Ecriture octet par octet (le code 0 est un caractere valide)

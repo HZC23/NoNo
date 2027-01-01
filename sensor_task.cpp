@@ -49,7 +49,7 @@ void sensor_update_task(Robot& robot) {
     unsigned long duration = local_echo_end - local_echo_start;
 
     // Check for a valid duration. Anything over the timeout is invalid.
-    if (duration > 0 && duration < ULTRASONIC_PULSE_TIMEOUT_US) {
+    if (duration >= 2 * ULTRASONIC_DURATION_TO_CM_DIVISOR && duration < ULTRASONIC_PULSE_TIMEOUT_US) {
       robot.dusm = duration / ULTRASONIC_DURATION_TO_CM_DIVISOR;
       percAddUltrasonic(robot.perc, robot.dusm, millis());
       nav_sense_sonar(robot.dusm);
@@ -101,11 +101,24 @@ void perception_update(Robot& robot) {
   prevTilt = robot.turretTiltAngle;
 
   if (!robot.laserInitialized) return;
+
+  // Sans mesure depuis 2 s, le laser est considere en panne (il peut revenir)
+  static uint32_t lastData = 0, lastCall = 0;
+  if (lastData == 0 || now - lastCall > 500) lastData = now;   // reprise apres une pause
+  lastCall = now;
+  if (now - lastData > 2000 && !robot.laserStale) {
+    robot.laserStale = true;
+    robot.obstacleDetectedByLaser = false;
+    LOG_ERROR("Laser muet : autonomie bloquee");
+  }
+
   if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(2)) != pdTRUE) return;
   bool ready = vl53->dataReady();
   if (ready) vl53->read(false);
   xSemaphoreGive(i2cMutex);
   if (!ready) return;
+  lastData = now;
+  robot.laserStale = false;
 
   int cm;
   switch (vl53->ranging_data.range_status) {
@@ -126,7 +139,8 @@ void perception_update(Robot& robot) {
   if ((int32_t)(now - stableFrom) >= 0) {
     robot.settledCm = cm;
     robot.settledSampleMs = now;
-    if (robot.currentState != CHECKING_GROUND) {
+    if (robot.currentState != CHECKING_GROUND &&
+        robot.turretTiltAngle <= robot.servoNeutralTurret + 20) {
       percAddLaser(robot.perc, robot.turretPanAngle, cm, now);
       nav_sense_laser(robot, cm);
     }

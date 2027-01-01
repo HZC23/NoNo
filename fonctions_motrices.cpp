@@ -264,10 +264,6 @@ void handleObstacleAvoidanceState(Robot& robot, int& targetA, int& targetB) {
     handleSmartAvoidanceState(robot, targetA, targetB);
 }
 
-void updateMotorControl(Robot& robot) {
-  dispatchMode(robot);
-}
-
 void calculateManualPwm(Robot& robot, int& outPwmA, int& outPwmB) {
     int velocity = robot.manualTargetVelocity;
     int turn = robot.manualTargetTurn;
@@ -451,12 +447,7 @@ void handleSentryModeState(Robot& robot) {
         case SENTRY_ALARM: {
             // Alarm state: flash LEDs and play buzzer tone for 5 seconds
             if (millis() - robot.lastActionTime < 5000) {
-                // Visual alarm: flashing red on all LEDs
-                if (millis() % 200 < 100) {
-                    led_fx_set_all(255, 0, 0); // Bright red
-                } else {
-                    led_fx_off();
-                }
+                // Le clignotement est gere par la tache LED
 
                 // Audible alarm: 2000Hz beeping (only trigger tone on state transition)
                 static bool alarmToneActive = false;
@@ -471,7 +462,6 @@ void handleSentryModeState(Robot& robot) {
             } else {
                 LOG_INFO("SENTRY: Alarm duration finished, returning to SENTRY_IDLE.");
                 buzzerOff();
-                led_fx_off();
                 robot.sentryState = SENTRY_IDLE;
             }
             break;
@@ -545,6 +535,7 @@ void handleCheckingGroundState(Robot& robot, int& pwmA, int& pwmB) {
             if (fresh && robot.settledCm <= robot.seuilVide) {
                 // point suivant, ou fini si les trois voient le sol
                 robot.groundCheckState = (++robot.groundPoint < 3) ? GC_START : GC_LOOK_UP;
+                LOG_INFO("GC: sol vu au point %d : %d cm", robot.groundPoint, robot.settledCm);
             } else if (millis() - robot.lastActionTime > 800) {
                 LOG_WARN("GC: vide (ou sol illisible) : %d cm", robot.settledCm);
                 robot.cliffOffsetDeg = TURRET_LOW_ANGLE_IS_LEFT ? robot.turretPanAngle - 90
@@ -620,6 +611,31 @@ static bool detectStuck(Robot& robot) {
     return false;
 }
 
+static GwStatus watchGround(Robot& robot) {
+    return gwUpdate(robot.ground, millis(), robot.settledSampleMs, robot.settledCm, robot.seuilVide);
+}
+
+// Vitesse limitee tant qu'on surveille le sol, en gardant le rapport entre les roues
+static void limitGroundSpeed(const Robot& robot, int& a, int& b) {
+    int top = max(abs(a), abs(b));
+    if (top <= robot.groundSpeed) return;
+    a = a * robot.groundSpeed / top;
+    b = b * robot.groundSpeed / top;
+}
+
+static void startGroundCheck(Robot& robot) {
+    nav_ground_checked();
+    Arret();                          // on ne roule pas pendant qu'on regarde
+    robot.currentPwmA = 0;
+    robot.currentPwmB = 0;
+    robot.lastCliffCheckTime     = millis();
+    robot.stateBeforeGroundCheck = robot.currentState;
+    robot.groundCheckState       = GC_START;
+    robot.groundPoint            = 0;
+    robot.ground.callMs          = 0;     // la surveillance repartira de zero
+    changeState(robot, CHECKING_GROUND);
+}
+
 // ============================================================
 // MACRO-MODE: AUTONOMOUS (SMART_AVOIDANCE orchestration)
 //
@@ -635,7 +651,7 @@ static bool detectStuck(Robot& robot) {
 // ============================================================
 static void handleModeAutonomous(Robot& robot) {
     // Sans laser, ni obstacles ni vide : pas d'autonomie
-    if (!robot.laserInitialized) {
+    if (!robot.laserInitialized || robot.laserStale) {
         rumble_alert();
         setLcdText(robot, "Laser en panne");
         robot.currentNavMode = MANUAL_CONTROL;
@@ -644,26 +660,16 @@ static void handleModeAutonomous(Robot& robot) {
         return;
     }
 
-    // ----- Cliff periodic check -----
-    // Periodically tilt the turret down to verify ground. This runs as a
-    // state-machine step that yields back control every tick (non-blocking).
-    if (robot.currentState != CHECKING_GROUND &&
+    // ----- Controle du sol a l'arret (si la surveillance en roulant est desactivee) -----
+    if (!robot.groundAuto &&
+        robot.currentState != CHECKING_GROUND &&
         robot.currentState != EMERGENCY_EVASION &&
         robot.currentState != STUCK &&
         robot.currentState != SMART_AVOIDANCE &&
         (!robot.brainEnabled || nav_is_driving()) &&
         nav_ground_check_due())
     {
-        nav_ground_checked();
-        Arret();                          // on ne roule pas pendant qu'on regarde
-        robot.currentPwmA = 0;
-        robot.currentPwmB = 0;
-        robot.lastCliffCheckTime      = millis();
-        robot.stateBeforeGroundCheck  = robot.currentState;
-        robot.groundCheckState        = GC_START;
-        robot.groundPoint             = 0;
-        changeState(robot, CHECKING_GROUND);
-        // dispatchMode will catch CHECKING_GROUND on the very next tick
+        startGroundCheck(robot);
         return;
     }
 
@@ -751,6 +757,30 @@ static void handleModeAutonomous(Robot& robot) {
             break;
     }
 
+    // ----- Surveillance du sol en avancant -----
+    bool forward = targetA > 0 && targetB > 0 &&
+                   (robot.currentState == MOVING_FORWARD || robot.currentState == MAINTAIN_HEADING ||
+                    robot.currentState == FOLLOW_HEADING);
+    if (forward && robot.groundAuto) {
+        GwStatus status = watchGround(robot);
+        if (status == GW_DANGER) {          // on s'arrete et on verifie avant de conclure
+            LOG_WARN("SOL: arret de controle, sol=%d cm, seuil=%d, tete=%d/%d, age=%lu ms",
+                     robot.settledCm, robot.seuilVide, robot.turretPanAngle, robot.turretTiltAngle,
+                     (unsigned long)(millis() - robot.settledSampleMs));
+            startGroundCheck(robot);
+            return;
+        }
+        if (status == GW_WAIT) {
+            targetA = 0; targetB = 0;
+            robot.currentPwmA = 0; robot.currentPwmB = 0;
+        } else {
+            limitGroundSpeed(robot, targetA, targetB);
+        }
+    }
+
+    robot.dbgTargetA = targetA;
+    robot.dbgTargetB = targetB;
+
     // ----- Apply speed ramp + motor calibration -----
     robot.currentPwmA = applySpeedRamp(robot, targetA, robot.currentPwmA);
     robot.currentPwmB = applySpeedRamp(robot, targetB, robot.currentPwmB);
@@ -761,8 +791,8 @@ static void handleModeAutonomous(Robot& robot) {
 
     applyTractionControl(finalA, finalB, robot);
 
-    if (abs(finalA) < MIN_SPEED_TO_MOVE && targetA == 0) finalA = 0;
-    if (abs(finalB) < MIN_SPEED_TO_MOVE && targetB == 0) finalB = 0;
+    if (abs(finalA) < robot.minSpeedToMove && targetA == 0) finalA = 0;
+    if (abs(finalB) < robot.minSpeedToMove && targetB == 0) finalB = 0;
 
     if (finalA == 0) motorA.motorStop();
     else motorA.motorGo(constrain(finalA, -PWM_MAX, PWM_MAX));
@@ -786,7 +816,7 @@ static void handleModeSentry(Robot& robot) {
     // Delegate PIR logic + turret sweep to the existing sentry state machine
     handleSentryModeState(robot);
 
-    // Visual alert: LED effect is driven by led_fx_update() in UiTelemetryTask
+    // Visual alert: LED effect is driven by led_fx.cpp in LedTask
     // via robot.currentState == SENTRY_MODE, no extra action needed here.
 }
 
@@ -797,6 +827,29 @@ static void handleModeSentry(Robot& robot) {
 // which fills robot.manualTargetVelocity / manualTargetTurn / manualTargetSteeringAngle.
 // This handler applies those targets with safety overrides.
 // ============================================================
+// Manuel : la protection ne joue qu'en avancant, stick de tourelle au repos
+static void guardManualForward(Robot& robot, int& targetA, int& targetB) {
+    bool forward = targetA > 0 && targetB > 0;
+    if (!forward) { robot.ground.latched = false; return; }
+    bool stickBusy = abs(robot.turretStickX) >= XBOX_TURRET_DEADZONE ||
+                     abs(robot.turretStickY) >= XBOX_TURRET_DEADZONE;
+    if (!robot.groundManual || !robot.laserInitialized || robot.laserStale || stickBusy) return;
+
+    robot.turretManual = false;
+    GwStatus status = watchGround(robot);
+    if (status == GW_DANGER && !robot.ground.latched) {
+        robot.ground.latched = true;
+        rumble_alert();
+        setLcdText(robot, "Vide devant !");
+    }
+    if (status != GW_OK || robot.ground.latched) {
+        targetA = 0; targetB = 0;
+        robot.currentPwmA = 0; robot.currentPwmB = 0;   // arret net, sans rampe
+    } else {
+        limitGroundSpeed(robot, targetA, targetB);
+    }
+}
+
 static void handleModeManual(Robot& robot) {
     int targetA = 0, targetB = 0;
 
@@ -822,6 +875,7 @@ static void handleModeManual(Robot& robot) {
                     targetB = robot.manualTargetVelocity;
                 }
             }
+            guardManualForward(robot, targetA, targetB);
             break;
         }
 
@@ -844,8 +898,8 @@ static void handleModeManual(Robot& robot) {
     int finalB = (int)(robot.currentPwmB * robot.motorBCalibration);
     if (robot.controlInverted) { finalA *= -1; finalB *= -1; }
 
-    if (abs(finalA) < MIN_SPEED_TO_MOVE && targetA == 0) finalA = 0;
-    if (abs(finalB) < MIN_SPEED_TO_MOVE && targetB == 0) finalB = 0;
+    if (abs(finalA) < robot.minSpeedToMove && targetA == 0) finalA = 0;
+    if (abs(finalB) < robot.minSpeedToMove && targetB == 0) finalB = 0;
 
     if (finalA == 0) motorA.motorStop();
     else motorA.motorGo(constrain(finalA, -PWM_MAX, PWM_MAX));
