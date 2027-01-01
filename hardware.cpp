@@ -252,15 +252,6 @@ void updateBatteryStatus(Robot& robot) {
   static bool is_critical_pending = false;
   
   int batteryLevel = readBatteryPercentage();
-  robot.batteryPercent = batteryLevel;
-  // "Faible" : 5 s sous le seuil moteurs au repos, ou 8 s sous 5 % en roulant
-  static unsigned long low_since = 0, moved_at = 0, empty_since = 0;
-  if (robot.currentPwmA != 0 || robot.currentPwmB != 0) moved_at = millis();
-  bool resting = millis() - moved_at > 2000;          // le temps que la tension remonte
-  if (!resting || batteryLevel >= LOW_BATTERY_THRESHOLD) low_since = 0;
-  else if (low_since == 0) low_since = millis() | 1;
-  if (batteryLevel >= 5) empty_since = 0;
-  else if (empty_since == 0) empty_since = millis() | 1;
 
   // --- Critical Battery Check with Hysteresis ---
   if (batteryLevel < CRITICAL_BATTERY_LEVEL) {
@@ -292,8 +283,7 @@ void updateBatteryStatus(Robot& robot) {
     }
   } 
   else {
-    if ((low_since != 0 && millis() - low_since > 5000) ||
-        (empty_since != 0 && millis() - empty_since > 8000)) {
+    if (batteryLevel < LOW_BATTERY_THRESHOLD) {
       if (!robot.batteryIsLow) {
         LOG_INFO("Batterie faible. Vitesse reduite.");
         robot.speedAvg = robot.speedSlow; 

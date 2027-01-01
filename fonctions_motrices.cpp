@@ -757,30 +757,6 @@ static void handleModeAutonomous(Robot& robot) {
             break;
     }
 
-    // ----- Surveillance du sol en avancant -----
-    bool forward = targetA > 0 && targetB > 0 &&
-                   (robot.currentState == MOVING_FORWARD || robot.currentState == MAINTAIN_HEADING ||
-                    robot.currentState == FOLLOW_HEADING);
-    if (forward && robot.groundAuto) {
-        GwStatus status = watchGround(robot);
-        if (status == GW_DANGER) {          // on s'arrete et on verifie avant de conclure
-            LOG_WARN("SOL: arret de controle, sol=%d cm, seuil=%d, tete=%d/%d, age=%lu ms",
-                     robot.settledCm, robot.seuilVide, robot.turretPanAngle, robot.turretTiltAngle,
-                     (unsigned long)(millis() - robot.settledSampleMs));
-            startGroundCheck(robot);
-            return;
-        }
-        if (status == GW_WAIT) {
-            targetA = 0; targetB = 0;
-            robot.currentPwmA = 0; robot.currentPwmB = 0;
-        } else {
-            limitGroundSpeed(robot, targetA, targetB);
-        }
-    }
-
-    robot.dbgTargetA = targetA;
-    robot.dbgTargetB = targetB;
-
     // ----- Apply speed ramp + motor calibration -----
     robot.currentPwmA = applySpeedRamp(robot, targetA, robot.currentPwmA);
     robot.currentPwmB = applySpeedRamp(robot, targetB, robot.currentPwmB);
@@ -898,8 +874,8 @@ static void handleModeManual(Robot& robot) {
     int finalB = (int)(robot.currentPwmB * robot.motorBCalibration);
     if (robot.controlInverted) { finalA *= -1; finalB *= -1; }
 
-    if (abs(finalA) < robot.minSpeedToMove && targetA == 0) finalA = 0;
-    if (abs(finalB) < robot.minSpeedToMove && targetB == 0) finalB = 0;
+    if (abs(finalA) < MIN_SPEED_TO_MOVE && targetA == 0) finalA = 0;
+    if (abs(finalB) < MIN_SPEED_TO_MOVE && targetB == 0) finalB = 0;
 
     if (finalA == 0) motorA.motorStop();
     else motorA.motorGo(constrain(finalA, -PWM_MAX, PWM_MAX));
