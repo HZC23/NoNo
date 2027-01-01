@@ -10,7 +10,6 @@ struct Robot;
 // --- Public Function Prototypes ---
 const char* stateToString(RobotState state);
 void changeState(Robot& robot, RobotState newState, ObstacleAvoidanceState avoidState = AVOID_IDLE);
-void updateMotorControl(Robot& robot);
 
 // --- Orchestrator: called once per ControlTask tick (10ms / 100Hz) ---
 // Routes execution to the correct macro-mode handler based on currentNavMode

@@ -124,6 +124,7 @@ float getCalibratedHeading(Robot& robot) {
         heading += 180.0;
     }
     heading += robot.compassOffset;
+    if (robot.compassMirrored) heading = 360.0 - heading;   // cap croissant dans le mauvais sens
 
     while (heading < 0.0) heading += 360.0;
     while (heading >= 360.0) heading -= 360.0;

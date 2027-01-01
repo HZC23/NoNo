@@ -7,7 +7,7 @@ Cette page décrit les périphériques attendus par le firmware et les broches d
 | Périphérique | Interface | Usage firmware |
 |---|---|---|
 | Carte Freenove ESP32-S3 Lite / ESP32-S3 | — | Exécute le firmware PlatformIO. |
-| Driver double MX1508 et deux moteurs DC | 4 sorties moteur | Propulsion différentielle. |
+| Driver TB6612FNG (Pololu #713) et deux moteurs DC | 6 signaux + STBY | Propulsion différentielle. |
 | LSM303 | I2C | Magnétomètre pour le cap et accéléromètre pour inclinaison/impacts. |
 | HC-SR04 | TRIGGER/ECHO | Mesure ultrasonique; l'écho est mesuré par interruption. |
 | VL53L1X | I2C | Mesure laser ToF en continu, mode de portée `Medium`. Il sert aussi au contrôle du sol en orientant la tourelle vers le bas. |
@@ -33,6 +33,9 @@ Cette page décrit les périphériques attendus par le firmware et les broches d
 | 8 | Moteur B, entrée 2 | `BIN2` |
 | 9 | I2C SCL | `SCL_PIN` |
 | 10 | I2C SDA | `SDA_PIN` |
+| 11 | Moteur A, vitesse | `PWMA` |
+| 12 | Moteur B, vitesse | `PWMB` |
+| 13 | Veille du driver moteur | `MOTOR_STBY` |
 | 14 | Signal PIR | `PIR` |
 | 15 | Interrupteur d'alimentation moteur | `PIN_MOTOR_SWITCH` |
 | 16 | Moteur B, entrée 1 | `BIN1` |
@@ -46,6 +49,8 @@ Cette page décrit les périphériques attendus par le firmware et les broches d
 | 42 | Buzzer | `BUZZER_PIN` |
 | 45 | Phare | `PIN_PHARE` |
 | 48 | NeoPixels (4) | `NEOPIXEL_PIN` |
+
+Câblage détaillé du driver : [`cablage_tb6612.md`](cablage_tb6612.md).
 
 ## Bus et limites documentées
 

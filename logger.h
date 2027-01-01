@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "auto_log.h"
 
 // 1. Log Levels
 enum LogLevel {
@@ -19,7 +20,6 @@ extern LogLevel currentLogLevel;
 
 // 3. Function Prototypes
 void logger_init(LogLevel initialLevel = LOG_LEVEL_INFO);
-void setLogLevel(LogLevel level);
 const char* levelToString(LogLevel level);
 const char* stateToString(RobotState state);
 
@@ -32,6 +32,7 @@ const char* stateToString(RobotState state);
       Serial.printf("[%s] [%s:%d] ", levelToString(level), __FILE__, __LINE__); \
       Serial.printf(format, ##__VA_ARGS__); \
       Serial.println(); \
+      autoLogMessage(levelToString(level), format, ##__VA_ARGS__); \
     } \
   } while (0)
 

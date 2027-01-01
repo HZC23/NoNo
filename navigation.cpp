@@ -11,6 +11,7 @@
 
 static Brain brain;
 static int gazeDeg = 0;
+static int percFrontNow = -1;        // dernier « devant » donne au cerveau
 static uint32_t lastThink = 0, nodAt = 0;
 static float savedSpeed = 1.0f, savedYaw = 1.0f, savedTrim = 0.0f;
 static bool brainSteers = false;     // vrai quand les PWM en cours viennent du cerveau
@@ -120,7 +121,8 @@ void nav_run(Robot& robot, int& targetA, int& targetB) {
 
   brain.par.halfWidth = robot.brainHalfWidth;
   brain.par.track = robot.brainTrack;
-  BrainCmd c = brainThink(brain, now, percFront(robot.perc, now));
+  percFrontNow = percFront(robot.perc, now);
+  BrainCmd c = brainThink(brain, now, percFrontNow);
   gazeDeg = c.gazeDeg;
   static BrainMode shown = BR_IDLE;
   static uint32_t shownAt = 0;
@@ -130,6 +132,25 @@ void nav_run(Robot& robot, int& targetA, int& targetB) {
                      : brain.mode != BR_DRIVE ? nullptr
                      : brain.mission == MIS_HOME ? "Je rentre" : "En route";
     if (text) { setLcdText(robot, text); shown = brain.mode; shownAt = now; }
+  }
+  // Temps passe a pivoter ; une courte avance entre deux pivots ne le remet pas a zero
+  static uint32_t pivotMs = 0, freeMs = 0;
+  uint32_t step = gap < 100 ? gap : 0;
+  if (gap > 2000) pivotMs = freeMs = 0;
+  if (brain.mode == BR_PIVOT) { pivotMs += step; freeMs = 0; }
+  else if ((freeMs += step) > 1000) pivotMs = 0;
+
+  if (pivotMs > 7000 || brain.event == EV_PIVOT_REVERSED) {
+    pivotMs = 0;
+    brain.event = EV_NONE;
+    brain.mode = BR_IDLE;
+    LOG_ERROR("NAV: pivot sans fin, arret. Verifier MOTEURS_PERMUTES et BOUSSOLE_MIROIR");
+    rumble_alert();
+    robot.currentNavMode = MANUAL_CONTROL;
+    changeState(robot, IDLE);
+    setLcdText(robot, "Pivot sans fin\nArret");
+    targetA = targetB = 0;
+    return;
   }
   announce(robot);
 
@@ -294,5 +315,27 @@ void nav_print_map(Robot& robot) {
     }
     line[GRID_N] = '\0';
     Serial.println(line);
+  }
+}
+
+void nav_debug(char* buf, unsigned size) {
+  static const char* const modes[] = {"SCAN", "AVANCE", "PIVOT", "RECUL", "ARRET", "SUIVI"};
+  static const char* const missions[] = {"EXPLORE", "MAISON", "SUIVI"};
+  snprintf(buf, size, "%s,%s,%.0f,%.0f,%.0f,%d,%d,%d,%.0f,%.0f,%d,%.2f,%.2f,%.2f",
+           modes[brain.mode], missions[brain.mission], brain.x, brain.y, brain.heading,
+           percFrontNow, gazeDeg, brain.hasWay ? 1 : 0, brain.wayBearing, brain.planClear,
+           brain.escapes, brain.speedScale, brain.yawScale, brain.trim);
+}
+
+void nav_map_lines(void (*fn)(const char* line)) {
+  char line[GRID_N + 3] = "M,";
+  for (int row = 0; row < GRID_N; row += 2) {
+    for (int col = 0; col < GRID_N; col++) {
+      char a = brainMapChar(brain, col, row), b = brainMapChar(brain, col, row + 1);
+      line[col + 2] = (a == 'R' || b == 'R') ? 'R' : (a == 'M' || b == 'M') ? 'M'
+                    : (a == '!' || b == '!') ? '!' : (a == '#' || b == '#') ? '#' : a;
+    }
+    line[GRID_N + 2] = '\0';
+    fn(line);
   }
 }

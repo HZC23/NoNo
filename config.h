@@ -27,6 +27,9 @@
 #define AIN2          18
 #define BIN1          16
 #define BIN2          8
+#define PWMA          11  // Vitesse moteur A (TB6612FNG)
+#define PWMB          12  // Vitesse moteur B
+#define MOTOR_STBY    13  // HIGH = driver actif
 
 // --- CAPTEURS ---
 #define TRIGGER       6 // Moved from 38
@@ -49,40 +52,32 @@
 #define VITESSE_LENTE 150           // Reduced speed for precision maneuvers
 #define VITESSE_MOYENNE 200         // Standard forward speed (PWM 0-255)
 #define VITESSE_ROTATION 200        // Speed applied during in-place rotations
-#define VITESSE_ROTATION_MAX 200    // Maximum allowable rotation speed
 #define MIN_SPEED_TO_MOVE 60        // Minimum PWM value required to overcome friction
 #define TOLERANCE_VIRAGE 2.0        // Acceptable heading error in degrees
-#define Kp_HEADING 1.5              // Proportional gain for heading correction (steering sensitivity)
 #define CALIBRATION_MOTEUR_B 1.0    // Multiplier to balance Motor B speed relative to Motor A
-#define SEUIL_BASCULE_DIRECTION 30.0 // Angle threshold to switch between steering and pivoting
 #define ACCEL_RATE 0.15f            // Acceleration smoothing factor
-#define DIFF_STRENGTH 1.2f          // Strength of the electronic differential
-#define FWD_DIFF_COEFF 1.4f         // Coefficient for 4WD differential
 
 // --- Default Servo Parameters (Overridden by config.txt) ---
 #define NEUTRE_DIRECTION 93         // Servo angle for straight steering (center)
 #define NEUTRE_TOURELLE 90          // Servo angle for centered turret
 #define SERVO_DIR_MIN 8             // Minimum mechanical limit for steering servo
 #define SERVO_DIR_MAX 172           // Maximum mechanical limit for steering servo
-#define ANGLE_TETE_BASSE 120        // Angle for "head down" position
 #define ANGLE_SOL 140               // Angle for looking directly at the ground
 
 // --- Default Obstacle Avoidance Parameters (Overridden by config.txt) ---
 #define AVOID_BACKUP_DURATION_MS 1000 // Time (ms) to reverse when avoiding an obstacle
 #define MIN_DIST_FOR_VALID_PATH 40    // Minimum distance (cm) required to consider a path valid
-#define ULTRASONIC_OBSTACLE_THRESHOLD_CM 10 // Ultrasonic obstacle threshold in cm
-#define LASER_OBSTACLE_THRESHOLD_CM 20   // Laser obstacle threshold in cm
 
 // --- Default Turret Parameters (Overridden by config.txt) ---
-#define TURRET_MOVE_TIME_MS 300     // Duration (ms) allocated for turret movement
 #define SCAN_DELAY_MS 50            // Delay between turret scan steps
-#define ANGLE_PENALTY_FACTOR 1.5f   // Penalty for angles further from the center.
 
 // --- Default Cliff Detection Parameters (Overridden by config.txt) ---
 #define SEUIL_VIDE 50               // Sensor threshold to detect a drop-off/cliff
 #define CLIFF_CHECK_DISTANCE_CM 12   // controle du sol tous les 12 cm
 #define CLIFF_AHEAD_CM 30            // du centre du robot au point vise au sol : a MESURER
 #define CLIFF_CHECK_TURN_DEG 30      // et apres avoir change de cap
+#define TURRET_TILT_INVERTED 0       // 1 si le servo haut-bas est monte a l'envers
+#define TURRET_STABILIZE 0           // 1 : tete recalee sur l'accelerometre (tremble en roulant)
 #define ACCEL_ODO_CORRECT 1          // 0 : l'accelerometre mesure sans rien corriger
 #define HOME_TIMEOUT_MS 300000UL     // abandon du retour apres 5 minutes
 #define RUMBLE_ALERT_MS 250
@@ -98,12 +93,6 @@
 #define INITIAL_AUTONOMOUS_DELAY_MS 10000       // Delay (ms) before autonomous mode starts
 
 // === Other Constants ===
-#define INITIAL_CAP 0
-#define INITIAL_NCAP 0
-#define SCAN_H_START_ANGLE 0
-#define SCAN_H_END_ANGLE 180
-#define SCAN_H_STEP 10
-#define SCAN_DISTANCE_ARRAY_SIZE 181 // To hold angles 0-180 inclusive
 #define COMPASS_IS_INVERTED false // Mettre à true si la boussole est montée à l'envers
 #define MM_PER_CM 10 // Conversion factor for millimeters to centimeters
 
@@ -114,7 +103,6 @@
 #define ULTRASONIC_TRIGGER_PULSE_HIGH_US 10
 #define ULTRASONIC_DURATION_TO_CM_DIVISOR 58
 #define ULTRASONIC_ERROR_VALUE -1
-#define MAX_ULTRASONIC_DISTANCE_CM 400
 
 // --- Timing & Delays ---
 #define CUSTOM_MESSAGE_DURATION_MS 5000 // Duration for custom LCD messages
@@ -125,8 +113,6 @@
 
 // --- Sentry Mode Parameters ---
 #define SENTRY_SCAN_SPEED_MS 50
-#define SENTRY_DETECTION_RANGE_CM 150
-
 
 // === COMPASS CONSTANTS ===
 #define COMPASS_READ_INTERVAL_MS 50
@@ -135,19 +121,10 @@
 #define COMPASS_CALIBRATION_VALIDATION_THRESHOLD 500
 #define COMPASS_MIN_INT16 -32768
 #define COMPASS_MAX_INT16 32767
-#define CARDINAL_NORTH_LOWER 337.5
-#define CARDINAL_NORTH_UPPER 22.5
-#define CARDINAL_NORTHEAST_UPPER 67.5
-#define CARDINAL_EAST_UPPER 112.5
-#define CARDINAL_SOUTHEAST_UPPER 157.5
-#define CARDINAL_SOUTH_UPPER 202.5
-#define CARDINAL_SOUTHWEST_UPPER 247.5
-#define CARDINAL_WEST_UPPER 292.5
 
 // === BATTERY CONFIGURATION ===
 #define CRITICAL_BATTERY_LEVEL 1
 #define BATTERY_TYPE_LIPO 0
-#define BATTERY_TYPE_NIMH 1
 
 // Select your battery type here
 #define SELECTED_BATTERY_TYPE 1 // 0 for LiPo, 1 for NiMH
@@ -163,28 +140,23 @@
 #define RECHARGED_THRESHOLD 30   // % Threshold to exit low battery state (hysteresis)
 #define CRITICAL_BATTERY_HYSTERESIS_MS 2000 // ms duration before triggering critical battery state
 
-
 #define SERIAL_BAUD_RATE 115200
 #define LCD_I2C_ADDR 0x60
 #define LCD_ROWS 2
 
 #define LCD_LINE_LENGTH 16
-#define JSON_DOC_SIZE 200
 #define CMD_BUFFER_SIZE 160 // assez pour une ligne de config.txt avec son commentaire
 #define MAX_LCD_TEXT_LENGTH 256
 #define SCROLL_DELAY_MS     2500 // The display time of each page (in ms)
 #define LCD_IDLE_TIMEOUT_MS 10000 // 5 seconds of inactivity before jokes start
 #define LCD_JOKE_INTERVAL_MS 5000 // Change joke every 5 seconds if still idle
 
-
 #define MAX_CONSECUTIVE_AVOID_MANEUVERS 3
 
 // === LCD MESSAGES ===
-#define LCD_TYPEWRITER_DELAY_MS 50
 #define LCD_STARTUP_MESSAGE_1 "Je suis Nono"
 #define LCD_STARTUP_MESSAGE_2 "Paré à exploser"
 #define LCD_STARTUP_MESSAGE_3 "...explorer pardon"
-
 
 // === HEAD ANIMATIONS ===
 #define HEAD_SHAKE_NO_ANGLE_EXTREME_LEFT 135
@@ -194,11 +166,7 @@
 #define HEAD_NOD_YES_ANGLE_DOWN 110
 #define HEAD_NOD_YES_CYCLE_DURATION_MS 200
 
-
 // === LOOP REGULATOR ===
-#define LOOP_TARGET_FREQUENCY 100 // Target frequency for the main loop in Hz
-#define LOOP_TARGET_PERIOD_MS (1000 / LOOP_TARGET_FREQUENCY)
-
 
 // === NON-VOLATILE STORAGE (NVS) ===
 #define NVS_NAMESPACE "nono-cfg"
@@ -221,20 +189,9 @@
 #define NVS_MAG_MAX_Z_KEY "mag_max_z"
 #define NVS_MAGIC_VALUE 12345
 
-
-
-
-
 // === RTOS & TASK CONSTANTS ===
-#define BLUETOOTH_TASK_STACK_SIZE 10000
-#define BLUETOOTH_TASK_PRIORITY 1
-#define BLUETOOTH_TASK_CORE_ID 0
-#define BLUETOOTH_TASK_DELAY_MS 10
-#define MUTEX_WAIT_TICKS 10
-#define APP_FAILSAFE_TIMEOUT_MS 500
 
 // === XBOX CONTROLLER CONSTANTS ===
-#define GAMEPAD_NAME "Xbox Wireless Controller" // The name of your BLE Gamepad. Adjust if necessary.
 #define XBOX_JOYSTICK_DEADZONE 10 // Deadzone for joystick to prevent drift (0-127)
 #define XBOX_JOYSTICK_MIN -512
 #define XBOX_JOYSTICK_MAX 511
@@ -243,7 +200,8 @@
 #define XBOX_TRIGGER_DEADZONE 30        // gachettes (0-1023) : repos
 #define XBOX_TRIGGER_WAKE 150           // gachettes : seuil pour sortir de la sentinelle
 #define XBOX_TURRET_DEADZONE 80         // stick droit (-512..511) : la tourelle ne derive pas
-#define XBOX_TURRET_MAX_STEP 3          // degres par pas de 30 ms, stick a fond
+#define XBOX_TURRET_MIN_SPEED 15.0f     // degres par seconde, stick a peine pousse
+#define XBOX_TURRET_MAX_SPEED 270.0f    // degres par seconde, stick a fond
 
 // === XBOX CONTROLLER BUTTON MAPPINGS ===
 // Conduite : RT avancer, LT reculer, stick gauche direction, LB / RB pivoter.
@@ -272,11 +230,7 @@
 #define XBOX_VIEW_BTN_ERASE_MAP       BUTTON_X
 #define XBOX_VIEW_BTN_PRINT_MAP       BUTTON_Y
 
-
 // === SAFETY & PERSISTENT MODE ===
-#define ENABLE_PERSISTENT_MODE false // Set to true to make the robot continue its last action on disconnect. Use with caution!
-#define LCD_PERSISTENT_MODE_ACTIVE "Persistent Mode!" // LCD message when persistent mode is active
-
 
 // === STATE & MODE DEFINITIONS ===
 enum RobotState {

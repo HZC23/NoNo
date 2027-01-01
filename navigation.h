@@ -21,5 +21,7 @@ void nav_explore();                           // explorer sans effacer carte ni 
 void nav_return_home(Robot& robot);           // retour force (manette perdue, batterie)
 void nav_command(Robot& robot, const char* name);  // explore, home, follow, here, reset
 void nav_print_map(Robot& robot);             // hors mutex
+void nav_debug(char* buf, unsigned size);     // etat du cerveau, pour le journal
+void nav_map_lines(void (*fn)(const char* line));
 void nav_save_if_changed(const Robot& robot);
 #endif

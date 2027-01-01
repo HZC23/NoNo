@@ -9,16 +9,6 @@ void logger_init(LogLevel initialLevel) {
   LOG_INFO("Logger initialized with level %s", levelToString(initialLevel));
 }
 
-// Set a new log level
-void setLogLevel(LogLevel level) {
-  if (level >= LOG_LEVEL_NONE && level <= LOG_LEVEL_VERBOSE) {
-    currentLogLevel = level;
-    LOG_INFO("Log level set to %s", levelToString(level));
-  } else {
-    LOG_ERROR("Invalid log level: %d", level);
-  }
-}
-
 // Helper function to convert log level enum to string
 const char* levelToString(LogLevel level) {
   switch (level) {

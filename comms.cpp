@@ -275,6 +275,8 @@ static bool formatLcdTwoLines(const char* text, char* line1, char* line2, size_t
 }
 
 void setLcdText(Robot& robot, const char* text, bool isContinuation) {
+    // Moteurs coupes : aucun message ne remplace l'ecran d'informations
+    if (!robot.motorPowerOn && !robot.batteryIsCritical) return;
     // Safety check: if LCD is not available, just log and return
     if (!lcdAvailable) {
         LOG_DEBUG("setLcdText called but LCD not available: %s", text);
@@ -284,7 +286,8 @@ void setLcdText(Robot& robot, const char* text, bool isContinuation) {
     char normalized[sizeof(robot.lcdText)];
     lcdNormalize(text, normalized, sizeof(normalized)); // 1 octet = 1 colonne, accents compris
 
-    if (!isContinuation && strcmp(normalized, robot.lcdText) == 0) {
+    if (!isContinuation && strcmp(normalized, robot.lcdText) == 0 &&
+        millis() - robot.customMessageSetTime < CUSTOM_MESSAGE_DURATION_MS) {
         return;
     }
     
@@ -363,7 +366,10 @@ void displayRandomJoke(Robot& robot) {
     retryAt = 0;
 
     char jokeBuffer[128];
-    if (getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer), jokeFits)) {
+    if (!sdLock(0)) return;   // le journal ecrit sur la carte : la blague attendra
+    bool found = getRandomJokeFromSD(robot, "/jokes.txt", jokeBuffer, sizeof(jokeBuffer), jokeFits);
+    sdUnlock();
+    if (found) {
         setLcdText(robot, jokeBuffer, false);
     } else {
         LOG_WARN("Aucune blague affichable, nouvel essai dans 60 s");
@@ -373,6 +379,7 @@ void displayRandomJoke(Robot& robot) {
 }
 
 void displayJokesIfIdle(Robot& robot) {
+    if (!robot.motorPowerOn) return;   // moteurs coupes : ecran d'informations seul
     if (robot.currentState != IDLE || robot.currentState == CALIBRATING_COMPASS) return;
     if (robot.lcdAnimationState != ANIM_IDLE || (millis() - robot.customMessageSetTime < CUSTOM_MESSAGE_DURATION_MS)) {
         return;
@@ -385,53 +392,78 @@ void displayJokesIfIdle(Robot& robot) {
     }
 }
 
+// Nom court et lisible de l'etat (11 caracteres au plus)
+static const char* stateLabel(const Robot& robot) {
+    switch (robot.currentState) {
+        case IDLE:                return "Repos";
+        case MANUAL_COMMAND_MODE: return "Manuel";
+        case SENTRY_MODE:         return "Sentinelle";
+        case CHECKING_GROUND:
+        case MOVING_FORWARD:      return robot.currentNavMode == AUTONOMOUS_CONTROL ? "Explore" : "Avance";
+        case SMART_AVOIDANCE:
+        case OBSTACLE_AVOIDANCE:  return "Evite";
+        case EMERGENCY_EVASION:   return "Choc !";
+        case CLIFF_DETECTED:      return "Vide !";
+        case STUCK:               return "Bloque";
+        default:                  return "En route";
+    }
+}
+
 void updateLcdDisplay(Robot& robot) {
     // This function provides a default information screen.
     // It should not run if another message or animation is active, or during calibration.
     if (!robot.lcdLogsEnabled || robot.currentState == CALIBRATING_COMPASS) return;
-    if (robot.lcdAnimationState != ANIM_IDLE || 
-        (millis() - robot.customMessageSetTime < CUSTOM_MESSAGE_DURATION_MS)) {
+    const bool bench = !robot.motorPowerOn;   // essais moteurs coupes : infos en permanence
+    if (!bench && (robot.lcdAnimationState != ANIM_IDLE ||
+        millis() - robot.customMessageSetTime < CUSTOM_MESSAGE_DURATION_MS)) {
         return;
     }
 
     static unsigned long lastLcdInfoTime = 0;
-    if (millis() - lastLcdInfoTime < 250) { // Update interval: 250ms
-        return;
-    }
+    if (millis() - lastLcdInfoTime < 250) return;
     lastLcdInfoTime = millis();
     if (robot.currentState != IDLE) {
         robot.lastLcdUpdateTime = millis(); // Reset the idle joke timer only when active
     }
 
-    char line1[17];
-    char line2[17];
-    
-    snprintf(line1, sizeof(line1), "E:%-8.8s B:%3d", stateToString(robot.currentState), readBatteryPercentage());
+    char line1[LCD_LINE_LENGTH + 1];
+    char line2[LCD_LINE_LENGTH + 1];
+    snprintf(line1, sizeof(line1), "%-11.11s%4d%%", stateLabel(robot), robot.batteryPercent);
 
-    if (robot.lcdInfoMode == LCD_INFO_SIMPLE) {
-        snprintf(line2, sizeof(line2), "V: %3d H: %3d", robot.targetSpeed, (int)robot.cap);
-    } else { // LCD_INFO_SENSORS
-        if (robot.currentState == MANUAL_COMMAND_MODE) {
-            snprintf(line2, sizeof(line2), "V%3d U%3d L%3d", robot.targetSpeed, robot.dusm > 999 ? 999 : robot.dusm, robot.distanceLaser > 999 ? 999 : robot.distanceLaser);
-        } else {
-            snprintf(line2, sizeof(line2), "H%3d U%3d L%3d", (int)robot.cap, robot.dusm > 999 ? 999 : robot.dusm, robot.distanceLaser > 999 ? 999 : robot.distanceLaser);
-        }
+    int us = robot.dusm > 999 ? 999 : robot.dusm;
+    int laser = robot.distanceLaser > 999 ? 999 : robot.distanceLaser;
+    if (bench) {
+        snprintf(line1, sizeof(line1), "US%3d Laser%3d", us, laser);
+        snprintf(line2, sizeof(line2), "Cap %3d Bat%3d%%", (int)robot.cap, robot.batteryPercent);
+    } else if (robot.activeCommMode == COMM_MODE_XBOX && !xboxController.isConnected()) {
+        snprintf(line2, sizeof(line2), "Allume manette");
+    } else if (robot.lcdInfoMode == LCD_INFO_SENSORS) {
+        snprintf(line2, sizeof(line2), "US%3d Laser%3d", us, laser);
+    } else {
+        int speed = robot.targetSpeed > 0 ? robot.targetSpeed : robot.speedAvg;
+        snprintf(line2, sizeof(line2), "Vit %3d  Cap %3d", speed, (int)robot.cap);
     }
 
-    static char lastLine1[17] = "";
-    static char lastLine2[17] = "";
-    if (strcmp(line1, lastLine1) != 0 || strcmp(line2, lastLine2) != 0) {
-        if (lcdAvailable && xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-            lcd->clear(); // Clear only when content changes
-            lcd->setCursor(0, 0);
-            lcd->print(line1);
-            strcpy(lastLine1, line1);
-            
-            lcd->setCursor(0, 1);
-            lcd->print(line2);
-            strcpy(lastLine2, line2);
-            xSemaphoreGive(i2cMutex);
-        }
+    // Reecrit seulement si le texte change ou si un message a pris l'ecran entre-temps.
+    // Lignes completees par des espaces : pas besoin d'effacer, donc pas de scintillement.
+    static char lastLine1[LCD_LINE_LENGTH + 1] = "";
+    static char lastLine2[LCD_LINE_LENGTH + 1] = "";
+    static unsigned long lastMessageSeen = 0;
+    bool overwritten = lastMessageSeen != robot.customMessageSetTime;
+    if (!overwritten && strcmp(line1, lastLine1) == 0 && strcmp(line2, lastLine2) == 0) return;
+
+    if (lcdAvailable && xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        char padded[LCD_LINE_LENGTH + 1];
+        snprintf(padded, sizeof(padded), "%-16.16s", line1);
+        lcd->setCursor(0, 0);
+        lcd->print(padded);
+        snprintf(padded, sizeof(padded), "%-16.16s", line2);
+        lcd->setCursor(0, 1);
+        lcd->print(padded);
+        xSemaphoreGive(i2cMutex);
+        strcpy(lastLine1, line1);
+        strcpy(lastLine2, line2);
+        lastMessageSeen = robot.customMessageSetTime;
     }
 }
 
@@ -507,13 +539,15 @@ static void emergencyStop(Robot& robot) {
 
 static void startManual(Robot& robot) {
     robot.currentNavMode = MANUAL_CONTROL;
-    if (robot.targetSpeed == 0) robot.targetSpeed = VITESSE_MOYENNE;
+    if (robot.targetSpeed == 0) robot.targetSpeed = robot.speedAvg;   // VITESSE_MOYENNE du config.txt
     changeState(robot, MANUAL_COMMAND_MODE);
 }
 
 static void changeSpeed(Robot& robot, int delta) {
     rumble_soft();
-    robot.targetSpeed = constrain(robot.targetSpeed + delta, 0, PWM_MAX);
+    // Jamais sous le seuil ou les moteurs ne tournent plus
+    robot.targetSpeed = constrain(robot.targetSpeed + delta, robot.minSpeedToMove, PWM_MAX);
+    robot.speedGaugeUntil = millis() + 1500;
     LOG_DEBUG("targetSpeed changed to: %d", robot.targetSpeed);
 }
 
